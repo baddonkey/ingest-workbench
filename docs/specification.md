@@ -14,7 +14,7 @@ This is not a certified preservation system. Receipt validation, preparation rev
 |---|---|
 | `backend/app/` | Python domain services, API, persistence and adapters |
 | `frontend/` | Angular workbench and browser tests |
-| `config/` | Local Keycloak realm/profile and development policy/configuration JSON; not infrastructure-as-code |
+| `config/` | Legacy local Keycloak test realm/profile and development policy/configuration JSON; not infrastructure-as-code |
 | `fixtures/corpus/` | Pinned SIP samples used by regression and qualification tests |
 | `fixtures/corpus.json` | Expected sample inventory, profile, source identity, size and digest |
 | `schemas/ech-0160/source-bundles/` | Original pinned eCH-0160 schema ZIP downloads |
@@ -247,6 +247,58 @@ Candidate profiles 1.0.0 and 2.0.0 and recovery snapshots in the previous format
 
 Angular is a public Keycloak client using Authorization Code + PKCE S256; tokens remain in adapter memory. The API validates JWT signature, issuer, audience, expiry, token type and allowed client. Authorization uses verified subject, archive scope, roles and object/tenant checks; never trust browser-supplied actor or tenant headers. Two-person review, when enabled, is enforced server-side.
 
+### Shared identity and ingest bridge
+
+The workbench no longer starts a Keycloak service. Configure the browser-visible
+mor-oais realm using `OIDC_BROWSER_URL`, `OIDC_BROWSER_REALM` and
+`OIDC_BROWSER_CLIENT_ID`. Set `OIDC_ISSUER` to the exact issuer advertised to
+the browser and `OIDC_JWKS_URL` to the same realm's backend-reachable JWKS;
+`OIDC_ALLOWED_CLIENTS` must include the workbench client. The example uses
+the local mor-oais ports observed during development; those ports may change.
+Do not substitute `127.0.0.1` for `localhost` in the issuer: issuer matching is exact.
+Set `MOR_OAIS_NETWORK` to the existing mor-oais application network listed by
+`podman network ls`; the API joins it as well as its own network. Set the
+JWKS hostname to the exact mor-oais Keycloak container name from `podman ps`,
+not the ambiguous `keycloak` alias: an older workbench container can advertise
+the same alias on the other network. The local shared network resolves
+`bridge:8000`. Loopback-only
+published mor-oais ports are not reachable through `host.containers.internal`
+from a separate container. Joining this network grants network access to its
+services, so use only a trusted local mor-oais network.
+
+An administrator must provision a separate public `archive-workbench` client
+in the existing mor-oais realm, using authorization code flow and PKCE S256,
+with exact workbench redirect URI and web origin. Map both `archive-api` and
+the AIS user audience (normally `ais-turbo-frontend`) into access tokens,
+map the admin-managed `archive_id` user attribute to the `archive_id` claim,
+and map the admin-managed `ais_role` attribute to the `role` claim. Create
+and assign `archive-reader`, `archive-operator` and, where needed,
+`archive-approver` realm roles; bridge preview and submission additionally
+require an AIS `archivist` or `admin` role. Scope and role attributes must
+not be editable by end users. Existing realm imports do not update a persistent
+realm, and changing issuer or user subjects does not migrate historical
+identities or archive scope. Coordinate access and identity migration before
+switching an existing deployment. No realm or volume is reset by this setup.
+
+`INGEST_BRIDGE_URL` is an optional, administrator-controlled base URL reachable
+from the API container, not the browser; it must identify a trusted bridge
+because the caller's bearer token and candidate are sent to it. HTTPS is
+required except for local loopback, `host.containers.internal`, or the
+trusted local network's `bridge` hostname. The API
+does not follow redirects or use proxy environment settings. The bridge
+requires profile 5.0.0 candidates and a selected existing archival parent.
+An operator previews the exact candidate and parent before explicit submission;
+the preview authorization expires after ten minutes or an API restart.
+Submission attempts and received job identifiers are recorded in transfer
+events, not embedded retroactively in the immutable candidate. A lost
+response, a pending event or an uncertain result does not prove non-submission:
+check the bridge before retrying. While the candidate's bridge panel is open,
+the workbench reads the latest recorded job using the user's bearer token,
+polls nonterminal jobs, and allows manual refresh. Status-read errors are
+shown without resubmitting; leaving the panel stops polling. A bridge job or
+HTTP 202 is not archival acceptance; the external AIS/storage workflow has
+its own readiness and acceptance requirements.
+
 Treat uploads as hostile. Keep ZIP limits, XML entity/network protections, schema pinning and strict boundary validation. 🔴 **Not implemented by the local reference stack:** parser isolation, malware quarantine, quotas and resumable uploads. 🔴 **Not qualified:** production egress restrictions, TLS, secrets, Keycloak/MFA, least privilege, monitoring and independent audit controls.
 
 SQLite and PostgreSQL are separate supported local persistence paths. PostgreSQL uses explicit Alembic migrations; startup must not create/upgrade its schema or silently fall back to SQLite.
@@ -275,7 +327,7 @@ Enable with `KOSTVAL_ENABLED=true`, `KOSTVAL_URL`, optional backend-only `KOSTVA
 
 ## Local development and checks
 
-Use Podman, not Docker. Requirements are rootless Podman plus `podman-compose`; Windows also needs a running Podman Machine. If `.env` does not exist, copy `.env.example` once and preserve any existing local settings. Run `python scripts/install_schemas.py` to verify/install the pinned schema bundles. On Windows, from the project root run `./scripts/start_local.ps1`. The launcher selects `podman-compose`, explicitly builds images, starts services and waits for API, Keycloak and workbench readiness. Do not replace it with direct `podman compose up --build` on Windows. On Linux, set `PODMAN_COMPOSE_PROVIDER=podman-compose`, check `podman compose config`, then use `podman compose up --build -d`. Preserve `.env` and named volumes; never remove volumes as a routine restart.
+Use Podman, not Docker. Requirements are rootless Podman plus `podman-compose`; Windows also needs a running Podman Machine. Configure the separately running mor-oais identity service as described above. If `.env` does not exist, copy `.env.example` once and preserve any existing local settings. Run `python scripts/install_schemas.py` to verify/install the pinned schema bundles. On Windows, from the project root run `./scripts/start_local.ps1`. The launcher selects `podman-compose`, explicitly builds images, starts services and waits for API, shared Keycloak discovery and workbench readiness. Discovery alone does not verify client provisioning or login. Do not replace it with direct `podman compose up --build` on Windows. On Linux, set `PODMAN_COMPOSE_PROVIDER=podman-compose`, check `podman compose config`, then use `podman compose up --build -d`. Preserve `.env` and named volumes; never remove volumes as a routine restart.
 
 The workbench container mounts frontend `src` and `public` read-only and polls for changes. Angular applies updates or reloads the browser as needed. Dependency, Angular configuration and backend changes require rebuilding and recreating the relevant containers.
 
@@ -294,7 +346,7 @@ npm --prefix frontend run build
 npm --prefix frontend run test:browser
 ```
 
-Open the workbench at `http://localhost:4200`, API docs at `http://localhost:8000/docs`, and Keycloak at `http://localhost:8080`. Optional PostgreSQL uses `POSTGRES_API_PORT` (legacy default 8001, example configuration 8002) and requires explicit migration. These are development endpoints and credentials only.
+Open the workbench at `http://localhost:4200` and API docs at `http://localhost:8000/docs`. Keycloak is provided by mor-oais. Optional PostgreSQL uses `POSTGRES_API_PORT` (legacy default 8001, example configuration 8002) and requires explicit migration. These are development endpoints only.
 
 ### Reference SIP fixtures
 

@@ -11,7 +11,7 @@ class OidcTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):cls.key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     def token(self,**changes):
-        claims={'sub':'subject','iss':'http://localhost:8080/realms/ingest-workbench','aud':'archive-api','azp':'archive-workbench','typ':'Bearer','iat':int(time.time()),'exp':int(time.time())+60,'archive_id':'archive-a','realm_access':{'roles':['archive-reader']}}
+        claims={'sub':'subject','iss':'http://localhost:56778/realms/ais-turbo','aud':'archive-api','azp':'archive-workbench','typ':'Bearer','iat':int(time.time()),'exp':int(time.time())+60,'archive_id':'archive-a','realm_access':{'roles':['archive-reader']}}
         claims.update(changes);return jwt.encode(claims,self.key,algorithm='RS256')
     def read(self,token):
         jwks=SimpleNamespace(get_signing_key_from_jwt=lambda t:SimpleNamespace(key=self.key.public_key()))

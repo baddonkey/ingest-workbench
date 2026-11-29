@@ -32,9 +32,8 @@ using sample SIPs; names, counts and dates will differ in your work.
 1. Start the local stack as described in the [README](../README.md#start-with-podman).
    On Windows, run `./scripts/start_local.ps1` from the repository root.
 2. Open [the workbench](http://localhost:4200/) and sign in through Keycloak.
-   The local example realm provides an operator, a reviewer and an auditor;
-   credentials and roles are development-only and may have been changed in
-   an existing realm. Use your configured account.
+   Use an account provisioned in the shared mor-oais realm. A realm administrator
+   must configure the workbench client and roles before the first sign-in.
 3. Use an operator account to create transfers, prepare submissions and build
    candidates. Independent review is disabled by default; a separate authorized
    reviewer is needed only when enabled in server configuration. A reader can
@@ -485,6 +484,18 @@ Freezing and its checks do not authorize a candidate or imply archival acceptanc
 6. Click **Download AIP candidate**. Alternatively, open **AIP candidates**,
    inspect status and fixity, and use **Verify package** or **Download candidate**.
    This is the candidate ZIP, not the prepared SIP or a separate evidence ZIP.
+
+To send a profile 5.0.0 candidate, open **AIP candidates**, select **Submit
+via ingest bridge**, choose an **Archival parent** and select **Preview
+submission**. Review the bridge response, then select **Submit candidate**
+and confirm. The bridge and shared account must be configured and the account
+must have both workbench operator and AIS archivist/admin permissions.
+The job ID is recorded in **Evidence**. While the bridge panel is open, its
+status refreshes automatically until completion or failure. Use **Refresh job
+status** to check again or retry a failed status check. Reopen the panel to
+check the candidate's latest recorded job after leaving the page. A completed
+job is not archival acceptance. If a submission response is lost or reported
+uncertain, check the bridge before retrying.
 
 Build stays disabled while selections are invalid, inputs are unsaved, or an
 operation is running. If independent review is configured, review and

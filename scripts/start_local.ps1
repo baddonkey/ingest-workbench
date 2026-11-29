@@ -24,7 +24,7 @@ try {
     & podman compose ps
     if ($LASTEXITCODE -ne 0) { throw 'Compose status check failed.' }
     # Compose binds IPv4 loopback. Avoid localhost IPv6 fallback delays on Windows.
-    $probeUrls = @('http://127.0.0.1:8000/ready', 'http://127.0.0.1:8080/realms/ingest-workbench/.well-known/openid-configuration', 'http://127.0.0.1:4200/')
+    $probeUrls = @('http://127.0.0.1:8000/ready', 'http://127.0.0.1:4200/')
     $deadline = [DateTime]::UtcNow.AddMinutes(3)
     do {
         $pending = @()
@@ -32,6 +32,13 @@ try {
             try { $null = Invoke-WebRequest -Uri $probeUrl -TimeoutSec 2 -UseBasicParsing }
             catch { $pending += $probeUrl }
         }
+        try {
+            $identity = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/public-config' -TimeoutSec 2
+            $discovery = $identity.keycloak_url.TrimEnd('/') + '/realms/' + $identity.realm + '/.well-known/openid-configuration'
+            $probe = [UriBuilder]$discovery
+            if ($probe.Host -eq 'localhost') { $probe.Host = '127.0.0.1' }
+            $null = Invoke-WebRequest -Uri $probe.Uri -TimeoutSec 2 -UseBasicParsing
+        } catch { $pending += 'shared Keycloak discovery' }
         if ($pending.Count -eq 0) { break }
         Write-Output ('Waiting for local readiness: ' + ($pending -join ', '))
         Start-Sleep -Seconds 2

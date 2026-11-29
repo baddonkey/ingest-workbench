@@ -11,11 +11,21 @@ from .packages import PackageError, MAX_ZIP, MAX_EXPANDED, PROFILES, ech_schema_
 from .store import Conflict
 from .aip_context import PreservationContext
 from .aip_validation import validate_package,institutional_gate
+from .bridge import router as bridge_router
 
 ROOT=Path(__file__).resolve().parents[2]
 service=Service(Path(os.getenv('DATA_DIR',str(ROOT/'var'))),Path(os.getenv('SCHEMA_DIR',str(ROOT/'schemas'))),database_url=os.getenv('DATABASE_URL'))
 app=FastAPI(title='Ingest Workbench',version='0.0.1',description='Reference implementation. AIP candidates only; external acceptance gates remain closed.')
 app.add_middleware(CORSMiddleware,allow_origins=['http://localhost:4200'],allow_credentials=False,allow_methods=['GET','POST'],allow_headers=['Authorization','Content-Type'])
+app.include_router(bridge_router)
+
+@app.get('/api/public-config')
+def public_config():
+    return {
+        'keycloak_url': os.getenv('OIDC_BROWSER_URL', 'http://localhost:56778'),
+        'realm': os.getenv('OIDC_BROWSER_REALM', 'ais-turbo'),
+        'client_id': os.getenv('OIDC_BROWSER_CLIENT_ID', 'archive-workbench'),
+    }
 
 @app.exception_handler(PackageError)
 async def bad_package(request:Request,exc:PackageError): return JSONResponse(status_code=422,content={'detail':str(exc)})

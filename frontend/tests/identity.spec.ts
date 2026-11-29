@@ -55,6 +55,7 @@ async function authenticateAdmin() {
   adminToken = (await response.json()).access_token;
 }
 
+test.skip(process.env['ARCHIVE_IDENTITY_ISOLATED'] !== '1', 'Requires an explicitly isolated legacy Keycloak test realm; never run against the shared mor-oais realm.');
 test.beforeAll(async () => {
   await authenticateAdmin();
   const profile = await (await admin('/users/profile')).json();

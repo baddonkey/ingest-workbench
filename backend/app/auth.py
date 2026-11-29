@@ -16,7 +16,7 @@ class Principal:
 bearer=HTTPBearer(auto_error=False)
 @lru_cache
 def keyset():
-    issuer=os.getenv('OIDC_ISSUER','http://localhost:8080/realms/ingest-workbench')
+    issuer=os.getenv('OIDC_ISSUER','http://localhost:56778/realms/ais-turbo')
     return jwt.PyJWKClient(os.getenv('OIDC_JWKS_URL',issuer+'/protocol/openid-connect/certs'),cache_jwk_set=True,lifespan=300,timeout=5)
 
 def principal(credentials: HTTPAuthorizationCredentials|None=Depends(bearer)):
@@ -25,7 +25,7 @@ def principal(credentials: HTTPAuthorizationCredentials|None=Depends(bearer)):
         token=credentials.credentials
         key=keyset().get_signing_key_from_jwt(token).key
         claims=jwt.decode(token,key,algorithms=['RS256'],audience='archive-api',
-                          issuer=os.getenv('OIDC_ISSUER','http://localhost:8080/realms/ingest-workbench'),
+                          issuer=os.getenv('OIDC_ISSUER','http://localhost:56778/realms/ais-turbo'),
                           options={'require':['exp','iat','sub','iss','aud']},leeway=10)
         if claims.get('azp') not in os.getenv('OIDC_ALLOWED_CLIENTS','archive-workbench').split(','): raise ValueError('Untrusted client')
         if claims.get('typ')!='Bearer': raise ValueError('Access token required')

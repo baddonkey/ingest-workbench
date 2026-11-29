@@ -29,6 +29,7 @@ test('compact sortable transfer results and direct workspace navigation',async({
       }
       await route.continue();
     });
+    await page.route('http://localhost:8000/api/public-config',route=>route.fulfill({headers:cors,json:{keycloak_url:'http://localhost:8080',realm:'ingest-workbench',client_id:'archive-workbench'}}));
   }
   await page.route('http://localhost:8000/api/transfers',async route=>{
     const method=route.request().method();
@@ -40,6 +41,7 @@ test('compact sortable transfer results and direct workspace navigation',async({
     }
     await route.fulfill({headers:cors,json:transfers});
   });
+
   let failPage=false;
   await page.route('**/api/transfer-pages?**',async route=>{
     if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers:cors});return;}

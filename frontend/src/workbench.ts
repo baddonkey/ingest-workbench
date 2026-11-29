@@ -1,4 +1,4 @@
-import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { KEYCLOAK } from './identity';
@@ -16,6 +16,10 @@ interface Output {version?:number;conformance?:{structural_valid:boolean;preserv
 interface Transfer {id:string;title:string;state:string;revision:number;sips:Sip[];events:ArchiveEvent[];outputs:Output[];plan:unknown;active_metadata_drafts?:Record<string,string>;aip_context?:{archive_identifier:string;archive_name:string;designated_community:string;knowledge_base:string;rights:unknown[];formats:unknown[]};representation_resources?:{id:string;title:string;sha256:string}[]}
 type TransferSort = 'title'|'state'|'sips'|'revision';
 interface TransferPage {items:Transfer[];total:number;matched:number;next_offset:number|null}
+interface BridgeParent {id:string;reference_code:string;title:Record<string,string>;level_of_description:string}
+interface BridgePreview {preview:unknown;preview_token:string}
+interface BridgeJob {id:string;status:string;error_code?:string|null;created_records?:number;uploaded_objects?:number}
+interface BridgeSubmission {job:BridgeJob;reused:boolean}
 
 @Component({selector:'archive-app',standalone:true,imports:[CommonModule,FormsModule,PackageHandler,PreparedArrangement],template:`
 <div class="shell" [class.sidebar-open]="sidebarOpen()">
@@ -84,7 +88,16 @@ interface TransferPage {items:Transfer[];total:number;matched:number;next_offset
       }
       @if(tab==='outputs'){
         <h3>Archival package candidates</h3><p>Each ZIP includes source evidence references, selected payload, lineage, METS, PREMIS and a SHA-256 manifest.</p>
-        @for(o of t.outputs;track o.id){<article class="sip"><div class="card-heading"><h3>{{o.label}}</h3><span class="badge">{{o.status}}</span></div><p>Version {{o.version || 1}} · {{o.files}} payload files · {{(o.size/1048576).toFixed(2)}} MiB</p><p class="mono">{{o.sha256}}</p><p>Structure: {{o.conformance?.structural_valid ? 'valid' : 'unverified'}} · Preservation context: {{o.conformance?.preservation_ready ? 'complete' : 'incomplete'}}</p><button class="secondary" (click)="verify(o)" [disabled]="busy()">Verify package</button><button class="secondary" (click)="download(o)" [disabled]="busy()">Download candidate</button></article>}@empty{<div class="empty">Open Create AIP candidate to combine this transfer's SIPs into one candidate.</div>}
+        @for(o of t.outputs;track o.id){<article class="sip"><div class="card-heading"><h3>{{o.label}}</h3><span class="badge">{{o.status}}</span></div><p>Version {{o.version || 1}} · {{o.files}} payload files · {{(o.size/1048576).toFixed(2)}} MiB</p><p class="mono">{{o.sha256}}</p><p>Structure: {{o.conformance?.structural_valid ? 'valid' : 'unverified'}} · Preservation context: {{o.conformance?.preservation_ready ? 'complete' : 'incomplete'}}</p><button class="secondary" (click)="verify(o)" [disabled]="busy()">Verify package</button><button class="secondary" (click)="download(o)" [disabled]="busy()">Download candidate</button><button class="secondary" (click)="openBridge(o)" [disabled]="busy()">Submit via ingest bridge</button>
+          @if(bridgeOutput===o.id){
+            <section aria-label="Ingest bridge submission"><p>Select an existing archival parent, then preview before submitting. A queued job is not archival acceptance.</p>
+            <label>Archival parent<select [ngModel]="bridgeParent" (ngModelChange)="changeBridgeParent($event)" [disabled]="busy()"><option value="">Select a parent</option>@for(parent of bridgeParents;track parent.id){<option [value]="parent.id">{{parent.reference_code}} — {{parent.title | json}} ({{parent.level_of_description}})</option>}</select></label>
+            <button type="button" class="secondary" (click)="previewBridge(o)" [disabled]="busy() || !bridgeParent">Preview submission</button>
+            @if(bridgePreview){<h4>Bridge preview</h4><pre>{{bridgePreview.preview | json}}</pre><button type="button" (click)="submitBridge(o)" [disabled]="busy()">Submit candidate</button>}
+            @if(bridgeJob();as result){<p role="status">Bridge job {{result.job.id}}: {{result.job.status}}{{result.reused ? ' (existing job)' : ''}}@if(result.job.error_code){ · {{result.job.error_code}}}@if(result.job.status==='completed' && result.job.created_records!=null && result.job.uploaded_objects!=null){ · {{result.job.created_records}} records, {{result.job.uploaded_objects}} objects}. This is not archival acceptance.</p><button type="button" class="secondary" (click)="refreshBridgeStatus()">Refresh job status</button>}
+            @if(bridgeStatusError()){<p role="alert">Could not update bridge job status: {{bridgeStatusError()}}. The displayed status may be outdated. Use Refresh job status to retry.</p>}
+            </section>
+          }</article>}@empty{<div class="empty">Open Create AIP candidate to combine this transfer's SIPs into one candidate.</div>}
       }
     }
     </section></div>
@@ -102,6 +115,7 @@ export class AppComponent {
   readonly version=version;
   private kc=inject(KEYCLOAK);
   private api=inject(ArchiveApi);
+  private destroyRef=inject(DestroyRef);
   private packageHandler=viewChild(PackageHandler);
   private transferList=viewChild<ElementRef<HTMLDivElement>>('transferList');
   private pageGeneration=0;
@@ -140,12 +154,16 @@ export class AppComponent {
   title='';profile='1.3.0';file:File|null=null;reason='';assignments:Record<string,string>={};tab='overview';
   contextDraft={archive_identifier:'',archive_name:'',designated_community:'',knowledge_base:'',rights:[] as unknown[],formats:[] as unknown[]};
   resourceTitle='';resourceFile:File|null=null;profileReport=signal<unknown>(null);
+  bridgeOutput='';bridgeParent='';bridgeParents:BridgeParent[]=[];bridgePreview:BridgePreview|null=null;
+  bridgeJob=signal<BridgeSubmission|null>(null);bridgeStatusError=signal('');
+  private bridgePollTimer:ReturnType<typeof setTimeout>|null=null;
+  private bridgePollGeneration=0;
   hasDrafts(t:Transfer){return Object.keys(t.active_metadata_drafts || {}).length>0 || Object.keys((t as Transfer & {working_metadata?:Record<string,unknown>}).working_metadata || {}).length>0;}
   createdAt(t:Transfer){const value=t.events.find(e=>e.type==='creation')?.time;return value && !Number.isNaN(Date.parse(value))?value:null;}
   sipRoot(s:Sip){const suffix='/header/metadata.xml',path=s.metadata_path;return path?.endsWith(suffix)?path.slice(0,-suffix.length):null;}
   sidebarOpen=signal(false);
   get userName(){return this.kc.tokenParsed?.['preferred_username'] || 'Archivist';}
-  constructor(){void this.refresh();}
+  constructor(){this.destroyRef.onDestroy(()=>this.stopBridgeStatus());void this.refresh();}
   canLeaveHandler(){
     if(this.arrangementWorking){this.error.set('Wait for the preparation review decision to finish before leaving.');return false;}
     if(this.handlerWorking){this.error.set('Wait for the metadata decision to finish before leaving.');return false;}
@@ -153,9 +171,9 @@ export class AppComponent {
     this.packageHandler()?.discardPending(false);
     this.handlerPending=0;return true;
   }
-  setTab(next:string){if(next!==this.tab && (this.tab==='handler'||this.arrangementWorking) && !this.canLeaveHandler())return false;this.tab=next;return true;}
-  backToTransfers(){if(this.workspaceOpen() && (this.tab==='handler'||this.arrangementWorking) && !this.canLeaveHandler())return;const wasOpen=this.workspaceOpen();this.current.set(null);this.tab='overview';this.workspaceOpen.set(false);this.sidebarOpen.set(false);this.file=null;this.error.set('');if(wasOpen)void this.reloadTransfers();}
-  openTransfer(t:Transfer){this.preparedSelection=null;this.select(t);this.tab='overview';this.workspaceOpen.set(true);this.sidebarOpen.set(false);}
+  setTab(next:string){if(next!==this.tab && (this.tab==='handler'||this.arrangementWorking) && !this.canLeaveHandler())return false;if(next!==this.tab && this.tab==='outputs'){this.stopBridgeStatus();this.bridgeOutput='';}this.tab=next;return true;}
+  backToTransfers(){if(this.workspaceOpen() && (this.tab==='handler'||this.arrangementWorking) && !this.canLeaveHandler())return;const wasOpen=this.workspaceOpen();this.stopBridgeStatus();this.bridgeOutput='';this.current.set(null);this.tab='overview';this.workspaceOpen.set(false);this.sidebarOpen.set(false);this.file=null;this.error.set('');if(wasOpen)void this.reloadTransfers();}
+  openTransfer(t:Transfer){this.stopBridgeStatus();this.preparedSelection=null;this.bridgeOutput='';this.bridgePreview=null;this.bridgeJob.set(null);this.select(t);this.tab='overview';this.workspaceOpen.set(true);this.sidebarOpen.set(false);}
   logout(){if(this.canLeaveHandler())void this.kc.logout({redirectUri:window.location.origin+'/'});}
   async request<T>(path:string,options:RequestInit={}):Promise<T>{
     return this.api.request<T>(path,options);
@@ -178,7 +196,35 @@ export class AppComponent {
   chooseResource(event:Event){this.resourceFile=(event.target as HTMLInputElement).files?.[0] || null;}
   async uploadResource(){const t=this.current(),file=this.resourceFile;if(!t||!file)return;await this.run(async()=>{const data=new FormData();data.set('revision',String(t.revision));data.set('title',this.resourceTitle);data.set('file',file);this.update(await this.request<Transfer>('/api/transfers/'+t.id+'/representation-resources',{method:'POST',body:data}));this.resourceTitle='';this.resourceFile=null;});}
   async checkGate(){const t=this.current();if(!t)return;await this.run(async()=>{this.profileReport.set(await this.request('/api/transfers/'+t.id+'/aip-gate'));});}
-  async verify(o:Output){const t=this.current();if(!t)return;await this.run(async()=>{this.profileReport.set(await this.request('/api/transfers/'+t.id+'/outputs/'+o.id+'/conformance'));this.tab='profile';});}
+  async verify(o:Output){const t=this.current();if(!t)return;await this.run(async()=>{this.profileReport.set(await this.request('/api/transfers/'+t.id+'/outputs/'+o.id+'/conformance'));this.setTab('profile');});}
   async download(o:Output){const t=this.current();if(t)await this.downloadSidecar('/api/transfers/'+t.id+'/outputs/'+o.id,'AIP-candidate-'+o.id+'.zip');}
+  async openBridge(o:Output){
+    this.stopBridgeStatus();this.bridgeOutput=o.id;this.bridgeParent='';this.bridgeParents=[];this.bridgePreview=null;this.bridgeJob.set(null);this.bridgeStatusError.set('');
+    const t=this.current();
+    const event=t?.events.slice().reverse().find(e=>e.type==='bridge-submission-result' && e.outcome==='success' && typeof e.detail==='object' && e.detail!==null && 'output_id' in e.detail && e.detail.output_id===o.id && 'job_id' in e.detail && typeof e.detail.job_id==='string');
+    const detail=event?.detail;
+    if(typeof detail==='object' && detail!==null && 'job_id' in detail && typeof detail.job_id==='string'){
+      this.bridgeJob.set({job:{id:detail.job_id,status:'status' in detail && typeof detail.status==='string'?detail.status:'unknown'},reused:'reused' in detail && detail.reused===true});
+      this.refreshBridgeStatus();
+    }
+    await this.run(async()=>{this.bridgeParents=await this.request<BridgeParent[]>('/api/bridge/archival-parents');});
+  }
+  changeBridgeParent(parent:string){this.bridgeParent=parent;this.bridgePreview=null;}
+  async previewBridge(o:Output){const t=this.current();if(!t || !this.bridgeParent)return;this.bridgePreview=null;await this.run(async()=>{this.bridgePreview=await this.request<BridgePreview>('/api/transfers/'+t.id+'/outputs/'+o.id+'/bridge-preview',{method:'POST',body:JSON.stringify({archival_parent_id:this.bridgeParent})});});}
+  async submitBridge(o:Output){const t=this.current(),preview=this.bridgePreview;if(!t || !preview || !this.bridgeParent)return;if(!window.confirm('Submit this candidate to the ingest bridge? This queues an external AIS job and is not archival acceptance.'))return;this.bridgePreview=null;await this.run(async()=>{const result=await this.request<BridgeSubmission>('/api/transfers/'+t.id+'/outputs/'+o.id+'/bridge-submit',{method:'POST',body:JSON.stringify({archival_parent_id:this.bridgeParent,preview_token:preview.preview_token})});this.bridgeJob.set(result);this.refreshBridgeStatus();this.update(await this.request<Transfer>('/api/transfers/'+t.id));});}
+  private stopBridgeStatus(){this.bridgePollGeneration++;if(this.bridgePollTimer!==null)clearTimeout(this.bridgePollTimer);this.bridgePollTimer=null;}
+  refreshBridgeStatus(){
+    const t=this.current(),result=this.bridgeJob(),output=this.bridgeOutput;if(!t || !result || !output)return;
+    this.stopBridgeStatus();const generation=this.bridgePollGeneration;this.bridgeStatusError.set('');
+    const poll=async()=>{
+      try{
+        const job=await this.request<BridgeJob>('/api/transfers/'+t.id+'/outputs/'+output+'/bridge-jobs/'+result.job.id);
+        if(generation!==this.bridgePollGeneration)return;
+        this.bridgeJob.set({job,reused:result.reused});this.bridgeStatusError.set('');
+        if(!['completed','rejected','dead_letter'].includes(job.status))this.bridgePollTimer=setTimeout(()=>void poll(),5000);
+      }catch(e){if(generation===this.bridgePollGeneration)this.bridgeStatusError.set(e instanceof Error?e.message:'Request failed');}
+    };
+    void poll();
+  }
   async downloadSidecar(path:string,name:string){await this.run(async()=>{await this.api.download(path,name);});}
 }

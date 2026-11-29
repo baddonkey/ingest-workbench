@@ -26,6 +26,8 @@ Read the [specification](docs/specification.md) for the architecture, data layou
 
 Requires rootless Podman and the `podman-compose` provider; Windows also needs a running Podman Machine. For first setup, copy `.env.example` to `.env` only if `.env` does not already exist, then run `python scripts/install_schemas.py`. The local non-container workflow uses Python 3.12 and Node 24.
 
+The workbench uses the mor-oais Keycloak realm rather than starting its own. An administrator must provision the workbench client, roles and archive scope in that realm before login; see [shared identity and bridge setup](docs/specification.md#shared-identity-and-ingest-bridge). Set `INGEST_BRIDGE_URL` to the trusted bridge's backend-reachable base URL to enable candidate submission. Existing `.env` values and Keycloak volumes are not migrated or removed.
+
 On Windows, from the repository root:
 
 ```powershell
@@ -34,7 +36,7 @@ On Windows, from the repository root:
 
 On Linux, set `PODMAN_COMPOSE_PROVIDER=podman-compose`, run `podman compose config`, then start with `podman compose up --build -d`. Do not use Docker. Preserve existing `.env` settings and named volumes.
 
-Open the workbench at `http://localhost:4200`, API docs at `http://localhost:8000/docs`, and Keycloak at `http://localhost:8080`.
+Open the workbench at `http://localhost:4200` and API docs at `http://localhost:8000/docs`. Keycloak is supplied by mor-oais.
 
 The container watches frontend source and public assets for changes. Angular applies updates or reloads the browser as needed; polling supports Podman on Windows. Rebuild and recreate the stack after changing frontend dependencies, Angular configuration, or backend code.
 

@@ -6,6 +6,14 @@ x-kost-environment: &kost-environment
   KOSTVAL_LANGUAGE: ${KOSTVAL_LANGUAGE:-de}
   KOSTVAL_POLL_SECONDS: ${KOSTVAL_POLL_SECONDS:-5}
   KOSTVAL_DEADLINE_SECONDS: ${KOSTVAL_DEADLINE_SECONDS:-3600}
+x-identity-environment: &identity-environment
+  OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:56778/realms/ais-turbo}
+  OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://replace-with-mor-keycloak-container:8080/realms/ais-turbo/protocol/openid-connect/certs}
+  OIDC_ALLOWED_CLIENTS: ${OIDC_ALLOWED_CLIENTS:-archive-workbench}
+  OIDC_BROWSER_URL: ${OIDC_BROWSER_URL:-http://localhost:56778}
+  OIDC_BROWSER_REALM: ${OIDC_BROWSER_REALM:-ais-turbo}
+  OIDC_BROWSER_CLIENT_ID: ${OIDC_BROWSER_CLIENT_ID:-archive-workbench}
+  INGEST_BRIDGE_URL: ${INGEST_BRIDGE_URL:-}
 services:
   postgres:
     profiles: [persistence]
@@ -22,17 +30,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-  keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
-    command: [start-dev, --import-realm]
-    environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-local-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-local-admin-change-me}
-      KC_HOSTNAME: http://localhost:8080
-    ports: ["127.0.0.1:8080:8080"]
-    volumes:
-      - ./config/realm.json:/opt/keycloak/data/import/realm.json:ro,Z
-      - keycloak-data:/opt/keycloak/data
   postgres-api:
     profiles: [persistence]
     image: localhost/ingest-workbench-api:latest
@@ -40,19 +37,17 @@ services:
       context: .
       dockerfile: backend/Containerfile
     environment:
-      <<: *kost-environment
+      <<: [*identity-environment, *kost-environment]
       DATA_DIR: /data
       SCHEMA_DIR: /application/schemas
       AIP_REQUIRE_INDEPENDENT_REVIEW: ${AIP_REQUIRE_INDEPENDENT_REVIEW:-false}
       DATABASE_URL: ${POSTGRES_API_DATABASE_URL:-postgresql+psycopg://archive_dev:postgres-local-only@postgres:5432/archive_dev}
-      OIDC_ISSUER: http://localhost:8080/realms/ingest-workbench
-      OIDC_JWKS_URL: http://keycloak:8080/realms/ingest-workbench/protocol/openid-connect/certs
-      OIDC_ALLOWED_CLIENTS: archive-workbench
     ports: ["127.0.0.1:${POSTGRES_API_PORT:-8001}:8000"]
     volumes:
       - archive-postgres-data:/data
       - ./config/aip-policy.json:/application/aip-policy.json:ro,Z
-    depends_on: [postgres,keycloak]
+    depends_on: [postgres]
+    networks: [default, mor-oais]
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
       interval: 30s
@@ -71,18 +66,15 @@ services:
       context: .
       dockerfile: backend/Containerfile
     environment:
-      <<: *kost-environment
+      <<: [*identity-environment, *kost-environment]
       DATA_DIR: /data
       SCHEMA_DIR: /application/schemas
       AIP_REQUIRE_INDEPENDENT_REVIEW: ${AIP_REQUIRE_INDEPENDENT_REVIEW:-false}
-      OIDC_ISSUER: http://localhost:8080/realms/ingest-workbench
-      OIDC_JWKS_URL: http://keycloak:8080/realms/ingest-workbench/protocol/openid-connect/certs
-      OIDC_ALLOWED_CLIENTS: archive-workbench
     ports: ["127.0.0.1:8000:8000"]
     volumes:
       - archive-data:/data
       - ./config/aip-policy.json:/application/aip-policy.json:ro,Z
-    depends_on: [keycloak]
+    networks: [default, mor-oais]
   kost-worker:
     image: localhost/ingest-workbench-api:latest
     command: [python, -m, app.kost_worker]
@@ -135,3 +127,8 @@ volumes:
   postgres-data:
   keycloak-data:
   archive-data:
+networks:
+  default: {}
+  mor-oais:
+    external: true
+    name: ${MOR_OAIS_NETWORK:-mor-oais_app}
