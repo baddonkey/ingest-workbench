@@ -1,6 +1,7 @@
 """Optional, user-authorized handoff to the configured ingest bridge."""
 import os
 import secrets
+import ssl
 import time
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -48,8 +49,16 @@ def _url() -> str:
 def _call(method: str, path: str, authorization: str, *, data=None, files=None):
     submission = method == 'POST' and path == '/api/v1/ingests'
     uncertain = '; submission outcome may be unknown. Check the bridge before retrying.'
+    verify = True
+    ca_file = os.getenv('INGEST_BRIDGE_CA_FILE', '').strip()
+    if ca_file:
+        try:
+            verify = ssl.create_default_context()
+            verify.load_verify_locations(cafile=ca_file)
+        except (OSError, ssl.SSLError) as exc:
+            raise HTTPException(503, 'Invalid ingest bridge CA configuration') from exc
     try:
-        with httpx.Client(timeout=120, follow_redirects=False, trust_env=False) as client:
+        with httpx.Client(timeout=120, follow_redirects=False, trust_env=False, verify=verify) as client:
             with client.stream(method, _url() + path, headers={'Authorization': authorization},
                                data=data, files=files) as response:
                 body = bytearray()

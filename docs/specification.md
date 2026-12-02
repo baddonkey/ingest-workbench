@@ -286,6 +286,14 @@ because the caller's bearer token and candidate are sent to it. HTTPS is
 required except for local loopback, `host.containers.internal`, or the
 trusted local network's `bridge` hostname. The API
 does not follow redirects or use proxy environment settings. The bridge
+HTTPS certificate must be trusted by the API. For a private local CA, set
+`INGEST_BRIDGE_CA_SOURCE` to the host path of the trusted CA bundle
+and `INGEST_BRIDGE_CA_FILE` to `/run/ingest-bridge-ca` in the API container.
+The bundle supplements the system trust store for bridge
+requests; an unreadable or invalid bundle fails the request. Configure
+`OIDC_ISSUER` and the browser URL for the issuer expected by the bridge;
+changing issuer can affect historical identity bindings.
+The bridge
 requires profile 5.0.0 candidates and a selected existing archival parent.
 An operator previews the exact candidate and parent before explicit submission;
 the preview authorization expires after ten minutes or an API restart.

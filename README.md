@@ -60,3 +60,14 @@ npm --prefix frontend run test:browser
 ```
 
 See the [specification](docs/specification.md#purpose-and-boundary) for acceptance boundaries and current implementation limits.
+
+
+
+
+### Keycloak
+
+* http://localhost:51077/admin/
+
+```
+podman exec ais-local-4c565a372577b381a0b41f991f05680a_keycloak_1 printenv KC_BOOTSTRAP_ADMIN_PASSWORD
+```

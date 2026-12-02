@@ -14,6 +14,7 @@ x-identity-environment: &identity-environment
   OIDC_BROWSER_REALM: ${OIDC_BROWSER_REALM:-ais-turbo}
   OIDC_BROWSER_CLIENT_ID: ${OIDC_BROWSER_CLIENT_ID:-archive-workbench}
   INGEST_BRIDGE_URL: ${INGEST_BRIDGE_URL:-}
+  INGEST_BRIDGE_CA_FILE: ${INGEST_BRIDGE_CA_FILE:-}
 services:
   postgres:
     profiles: [persistence]
@@ -46,6 +47,12 @@ services:
     volumes:
       - archive-postgres-data:/data
       - ./config/aip-policy.json:/application/aip-policy.json:ro,Z
+      - type: bind
+        source: ${INGEST_BRIDGE_CA_SOURCE:-./config}
+        target: /run/ingest-bridge-ca
+        read_only: true
+        bind:
+          selinux: z
     depends_on: [postgres]
     networks: [default, mor-oais]
     healthcheck:
@@ -74,6 +81,12 @@ services:
     volumes:
       - archive-data:/data
       - ./config/aip-policy.json:/application/aip-policy.json:ro,Z
+      - type: bind
+        source: ${INGEST_BRIDGE_CA_SOURCE:-./config}
+        target: /run/ingest-bridge-ca
+        read_only: true
+        bind:
+          selinux: z
     networks: [default, mor-oais]
   kost-worker:
     image: localhost/ingest-workbench-api:latest

@@ -184,4 +184,24 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(factory.call_args.kwargs['trust_env'])
         self.assertEqual(str(requests[0].url),'http://bridge:8000/api/v1/ingests')
 
+    def test_bridge_transport_uses_configured_ca_and_rejects_missing_ca(self):
+        from app.bridge import _call
+        import ssl
+        context=ssl.create_default_context()
+        client=httpx.Client
+        transport=httpx.MockTransport(lambda request:httpx.Response(200,json=[]))
+        with patch.dict(os.environ,{'INGEST_BRIDGE_CA_FILE':'/trusted/bridge-ca.pem'}), \
+             patch('app.bridge.ssl.create_default_context') as create_context, \
+             patch('app.bridge.httpx.Client',side_effect=lambda **kw:client(transport=transport,**kw)) as factory:
+            create_context.return_value=context
+            with patch.object(context,'load_verify_locations') as load:
+                self.assertEqual(_call('GET','/api/v1/ingest/archival-parents','Bearer token'),[])
+                load.assert_called_once_with(cafile='/trusted/bridge-ca.pem')
+            self.assertIs(factory.call_args.kwargs['verify'],context)
+        with patch.dict(os.environ,{'INGEST_BRIDGE_CA_FILE':str(Path(self.temp.name)/'missing.pem')}):
+            with self.assertRaises(HTTPException) as error:
+                _call('GET','/api/v1/ingest/archival-parents','Bearer token')
+            self.assertEqual(error.exception.status_code,503)
+            self.assertEqual(error.exception.detail,'Invalid ingest bridge CA configuration')
+
 if __name__=='__main__':unittest.main()
