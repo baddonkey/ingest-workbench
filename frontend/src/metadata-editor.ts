@@ -31,12 +31,24 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   upperPanePercent=signal(60);
   private splitterDrag:{pointerId:number;startY:number;startPercent:number;height:number}|null=null;
   editorView=signal<'overview'|'metadata'|'statistics'|'validation'>('overview');
-  overviewNodes=computed(()=>this.document()?.nodes.filter(n=>n.kind==='ablieferung'||n.kind==='provenienz')||[]);
+  overviewNodes=computed(()=>{
+    const nodes=this.document()?.nodes||[];
+    return ['ablieferung','provenienz','paket'].flatMap(kind=>nodes.filter(node=>node.kind===kind));
+  });
   formNodes=computed(()=>this.editorView()==='overview'?this.overviewNodes():this.selectedObject()?[this.selectedObject()!]:[]);
   editorKinds=['ordnungssystem','ordnungssystemposition','dossier','dokument','vorgang','aktivitaet','mappe','datei','ordner'];
   badge(kind:string){return ({ordnungssystem:'OS',ordnungssystemposition:'OSP',dossier:'D',subdossier:'SD',dokument:'Dk',mappe:'M',vorgang:'V',aktivitaet:'A',paket:'P',ordner:'O',datei:'F'} as Record<string,string>)[kind]||'';}
   fieldText(node:MetadataObject|undefined,tag:string){return this.describe(node?.fields.find(f=>f.tag===tag)?.values).replace(/\n/g,' · ');}
   summary(kind:string,tag:string){return this.fieldText(this.document()?.nodes.find(n=>n.kind===kind),tag);}
+  recordMedium=computed(()=>{
+    const media=new Set(this.document()?.nodes.flatMap(node=>
+      (node.fields.find(field=>field.tag==='erscheinungsform')?.values||[])
+        .map(row=>row.text.trim().replace(/\s+/g,' ')))||[]);
+    if(media.has('gemischt') || (media.has('digital') && media.has('nicht digital')))return 'gemischt';
+    if(media.has('digital'))return 'digital';
+    if(media.has('nicht digital'))return 'nicht digital';
+    return '';
+  });
   chooseEditor(view:'overview'|'metadata'|'statistics'|'validation',kind?:string){
     if(kind){const node=this.document()?.nodes.find(n=>n.kind===kind);if(node)this.select(node.id);}
     this.editorView.set(view);
@@ -822,12 +834,18 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   }
   openSearchResult(id:string){this.select(id);}
   private classificationFieldOrder=['name','generation','anwendungszeitraum','mitbenutzung','bemerkung'];
+  private submissionPrimaryFields=['ablieferndeStelle','ablieferungsnummer','ablieferungstyp','entstehungszeitraum','schutzfristenkategorie','schutzfrist'];
+  private submissionFieldOrder=[...this.submissionPrimaryFields,'ablieferungsteile','angebotsnummer','bemerkung','referenzBewertungsentscheid','referenzSchutzfristenFormular','zusatzDaten'];
+  afterSecondaryToggle(field:MetadataField,node:MetadataObject){
+    return field.tag==='zusatzDaten' || (node.kind==='datei' && field.tag!=='name') ||
+      (node.kind==='paket' && field.tag!=='paketTyp') ||
+      (node.kind==='ablieferung' && !field.minimum && !this.submissionPrimaryFields.includes(field.tag));
+  }
   primary(field:MetadataField,node:MetadataObject){return !!field.minimum || (node.kind==='ordnungssystem' && this.classificationFieldOrder.includes(field.tag)) || ['titel','name','ablieferungstyp','ablieferndeStelle','ablieferungsnummer','aktenbildnerName','aktenzeichen','entstehungszeitraum','schutzfristenkategorie','schutzfrist','systemName','registratur','systemBeschreibung'].includes(field.tag) || this.drafts().has(field.id!);}
   navigatorDepth(node:MetadataTreeObject){return node.navigation_depth;}
   timespan(node:MetadataObject){const rows=node.fields.find(f=>f.tag==='entstehungszeitraum')?.values||[];const strings=(row:MetadataRow):string[]=>[row.text,...Object.values(row.children).flatMap(children=>children.flatMap(strings))].filter(Boolean);return rows.flatMap(strings).join(' - ');}
-  recordTitle(node:MetadataObject){return node.kind==='ablieferung'?(this.fieldText(node,'ablieferungsnummer')||node.title):node.title;}
   navigatorTitle(node:MetadataObject){const number=node.kind==='ordnungssystemposition'?this.fieldText(node,'nummer'):'';return number?number+' '+node.title:node.title;}
-  displayFields(node:MetadataObject){const order=node.kind==='ablieferung'?['ablieferungstyp','ablieferndeStelle','ablieferungsnummer','entstehungszeitraum','schutzfristenkategorie','schutzfrist']:node.kind==='provenienz'?['aktenbildnerName','systemName','registratur']:node.kind==='ordnungssystem'?this.classificationFieldOrder:node.kind==='datei'?['name','eigenschaft','originalName','pruefalgorithmus','pruefsumme']:[];return [...node.fields].sort((a,b)=>(order.includes(a.tag)?order.indexOf(a.tag):100)-(order.includes(b.tag)?order.indexOf(b.tag):100));}
+  displayFields(node:MetadataObject){const order=node.kind==='paket'?['paketTyp','referenzUebernahmedossier','zusatzDaten']:node.kind==='ablieferung'?this.submissionFieldOrder:node.kind==='provenienz'?['aktenbildnerName','systemName','registratur']:node.kind==='ordnungssystem'?this.classificationFieldOrder:node.kind==='datei'?['name','eigenschaft','originalName','pruefalgorithmus','pruefsumme']:[];return [...node.fields].sort((a,b)=>(order.includes(a.tag)?order.indexOf(a.tag):100)-(order.includes(b.tag)?order.indexOf(b.tag):100));}
   displayName(){const name=this.packageName();if(name && name!=='header')return name;return [this.summary('ablieferung','ablieferndeStelle'),this.summary('ablieferung','ablieferungsnummer')].filter(Boolean).join(' · ')||this.sipId();}
   originalUploadName(){const filename=this.originalFilename(),extension=filename.lastIndexOf('.');return extension>0?filename.slice(0,extension):filename;}
   navigateList(event:KeyboardEvent){

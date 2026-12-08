@@ -8,7 +8,7 @@ import type {MetadataWorkspace} from '../src/metadata-editor.types';
 test.use({ actionTimeout: 20_000 });
 
 for(const group of [
-  {label:'additional metadata',kind:'ordnungssystem',tag:'zusatzDaten',edit:'Edit additional metadata...',add:'+ Characteristic',empty:'No characteristics'},
+  {label:'additional metadata',kind:'ordnungssystem',tag:'zusatzDaten',edit:'Edit additional metadata...',add:'+ Characteristic',empty:''},
   {label:'file properties',kind:'datei',tag:'eigenschaft',edit:'Edit file properties...',add:'+ Property',empty:'No properties'},
 ]){
 test(group.label+' dialog stages, cancels and persists ordered characteristics',async({page})=>{

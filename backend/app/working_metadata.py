@@ -108,7 +108,7 @@ def workspace(service, ident, tenant, sip_id, operation_id=None):
              if any(r['kind']==content.KIND for r in records) else sip['files'])
     from .prepared_inputs import history as frozen_history
     return {'sip_id':sip_id,'source_sha256':sip['sha256'],'source_metadata_sha256':sha(original),
-            'profile':sip['profile'],'revision':body['revision'],'state':state,'nodes':nodes,
+            'profile':sip['profile'],'schema_version':sip['schema_version'],'revision':body['revision'],'state':state,'nodes':nodes,
             'content_files':{n['id']:payload[n['source_id']] for n in nodes
                              if n['kind']=='datei' and n['source_id'] in payload},
             'statistics':preparation_statistics.project(root,nodes,payload,

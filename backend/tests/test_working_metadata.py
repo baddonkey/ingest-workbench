@@ -234,7 +234,9 @@ class WorkingTests(WorkingFixture):
                 self.assertEqual(ET.tostring(metadata,method='c14n'),ET.tostring(before,method='c14n'))
                 self.assertEqual(self.service.blob(self.sip['sha256']),original)
                 self.assertEqual(self.current()['sips'][0],self.sip)
-                statistics=self.document()['statistics']
+                document=self.document()
+                self.assertEqual(document['schema_version'],before.get('schemaVersion'))
+                statistics=document['statistics']
                 self.assertEqual(statistics['missing_required'],[])
                 self.assertEqual(statistics['broken_references'],[])
                 self.assertEqual(len(statistics['payload_files']),len(self.sip['files']))

@@ -85,6 +85,18 @@ Select **Open Ingest Packager** on a SIP card.
 | Lower-right tools | Open SIP-Validation, sampling, notes, changes, metadata search or edit history. Object creation and reordering controls open through the navigator actions. |
 | Bottom status bar | See pending proposals and enter the **Editing context / reason** used for attributable actions. |
 
+The **Overview** header shows the **Package type** and summarizes the record
+media declared in the metadata. The medium is blank if none is declared.
+The **Package** panel also
+appears below **Submission** and **Provenance** and shows this read-only value. Expand **Secondary
+fields** for the accession dossier reference, the read-only schema version
+declared by the SIP, and additional metadata, in that order.
+
+The **Submission** form starts with **Submitting organisation**, **Submission
+number** and **Submission type**. Expand **Secondary fields** for submission
+parts, offer number, remarks, appraisal decision and closure form references,
+and additional metadata.
+
 The **Classification scheme** form shows **Name**, **Generation**, **Period of
 use**, **Shared use** and **Remarks**, in that order. Other available fields
 remain under **Secondary fields**.
@@ -93,7 +105,8 @@ If an optional group such as **Creation date range** is empty, choose **Add valu
 to reveal its fields. Use the main toolbar's **Save** to persist the change.
 
 Under **Secondary fields**, **Additional metadata** shows a read-only summary
-with an **Edit additional metadata...** button. The dialog edits characteristic
+box that stays blank when there are no characteristics. Use **Edit additional
+metadata...** to open the dialog and edit characteristic
 names and values; add or remove rows, or use **Move up** and **Move down**
 to change their order. **Cancel** (or Escape) leaves
 the current proposal unchanged. The dialog's **Save** updates the pending

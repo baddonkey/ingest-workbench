@@ -22,7 +22,7 @@ import {ContextMenu,ContextMenuState} from './context-menu';
               <button type="button" class="property-move" [attr.aria-label]="text('down')" [attr.title]="text('down')" [disabled]="disabled() || index===propertyRows().length-1" (click)="moveProperty(index,1)">↓</button>
               <button type="button" class="property-remove" [attr.aria-label]="text('removeEntry')" [attr.title]="text('removeEntry')" [disabled]="disabled()" (click)="removeProperty(index)">&times;</button>
             </div>
-          }@empty{<p>{{text(field().tag==='eigenschaft' ? 'noProperties' : 'noCharacteristics')}}</p>}
+          }@empty{@if(field().tag==='eigenschaft'){<p>{{text('noProperties')}}</p>}}
         </div>
         <button type="button" class="property-add" [disabled]="disabled() || propertyRows().length>=(property.maximum || 200)" (click)="addProperty(property)">{{text(field().tag==='eigenschaft' ? 'addProperty' : 'addCharacteristic')}}</button>
         <div class="property-actions"><button type="button" (click)="propertiesDialog.close()">{{text('cancelSave')}}</button><button type="submit" class="property-save" [attr.title]="text('additionalDataProposal')" [disabled]="disabled()">{{text('saveChanges')}}</button></div>
@@ -63,7 +63,7 @@ export class MetadataFieldEditor {
   propertyEditLabel(){return this.text(this.field().tag==='eigenschaft'?'editFileProperties':'editAdditionalData');}
   propertyField(){return this.field().tag==='eigenschaft'?this.field():this.field().children.find(field=>field.tag==='merkmal');}
   propertyValues(){return this.field().tag==='eigenschaft'?this.rows():this.rows().flatMap(row=>row.children['merkmal']||[]);}
-  propertySummary(){return this.propertyValues().map(row=>row.attributes['name']+': '+row.text).join('\n')||this.text(this.field().tag==='eigenschaft'?'noProperties':'noCharacteristics');}
+  propertySummary(){return this.propertyValues().map(row=>row.attributes['name']+': '+row.text).join('\n')||(this.field().tag==='eigenschaft'?this.text('noProperties'):'');}
   openProperties(){this.propertyRows.set(structuredClone(this.propertyValues()));this.propertiesDialog()?.nativeElement.showModal();}
   updateProperty(index:number,key:'name'|'value',value:string){this.propertyRows.update(rows=>rows.map((row,i)=>i!==index?row:key==='name'?{...row,attributes:{...row.attributes,name:value}}:{...row,text:value}));}
   addProperty(field:MetadataField){this.propertyRows.update(rows=>[...rows,this.newRow(field)]);}

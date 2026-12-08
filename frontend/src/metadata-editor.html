@@ -63,7 +63,13 @@
       <nav class="content-pane" aria-label="Metadata objects"><div class="navigator-tabs"><button class="secondary" (click)="setNavigator('hierarchy')" [attr.aria-pressed]="navigator()==='hierarchy'"><img src="/package-turbo/file-text.svg" alt="">{{text('hierarchy')}}</button><button class="secondary" (click)="setNavigator('inventory')" [attr.aria-pressed]="navigator()==='inventory'"><img src="/package-turbo/folder-open.svg" alt="">{{text('inventory')}}</button></div><div class="pane-heading"><h4>{{navigator()==='hierarchy' ? text('hierarchy') : text('inventory')}}</h4><label class="navigator-search"><input type="search" [attr.aria-label]="text('search')" [ngModel]="query()" (ngModelChange)="query.set($event)"></label><button class="icon-button" [disabled]="busy() || !canEdit() || !!pendingCount() || !creationOptions().length" (click)="newObjectAction()" [attr.aria-label]="text('newObject')">+</button></div>@if(navigator()==='hierarchy'){<div class="tree-heading"><span>{{text('titel')}}</span><span>{{text('aktenzeichen')}}</span><span>{{text('entstehungszeitraum')}}</span><span>{{text('erscheinungsform')}}</span></div>}<div class="object-list" (keydown)="navigateList($event)">@for(node of visibleObjects();track node.navigation_key){<ng-container [ngTemplateOutlet]="objectButton" [ngTemplateOutletContext]="{$implicit:node,columns:navigator()==='hierarchy',source:navigator()}"/>}</div></nav>
       </div>
       <section class="object-editor" [attr.aria-label]="text('selectedObject')">
-        <dl class="sip-summary"><div><dt>{{text('ablieferungstyp')}}:</dt><dd>{{summary('ablieferung','ablieferungstyp')}}</dd></div><div><dt>{{text('aktenbildnerName')}}:</dt><dd>{{summary('provenienz','aktenbildnerName')}}</dd></div><div><dt>{{text('ablieferungsnummer')}}:</dt><dd>{{summary('ablieferung','ablieferungsnummer')}}</dd></div><div><dt>{{text('erscheinungsform')}}:</dt><dd>{{summary('ablieferung','erscheinungsform')}}</dd></div></dl>
+        <dl class="sip-summary">
+          <div><dt>{{text('ablieferungstyp')}}:</dt><dd>{{summary('ablieferung','ablieferungstyp')}}</dd></div>
+          <div><dt>{{text('paketTyp')}}:</dt><dd>{{summary('paket','paketTyp')}}</dd></div>
+          <div><dt>{{text('aktenbildnerName')}}:</dt><dd>{{summary('provenienz','aktenbildnerName')}}</dd></div>
+          <div><dt>{{text('erscheinungsform')}}:</dt><dd>{{recordMedium()}}</dd></div>
+          <div><dt>{{text('ablieferungsnummer')}}:</dt><dd>{{summary('ablieferung','ablieferungsnummer')}}</dd></div>
+        </dl>
         @if(editorView()==='metadata'){
           <nav class="breadcrumbs" [attr.aria-label]="text('breadcrumbs')"><ol>
             @for(crumb of breadcrumbs();track $index;let current=$last){<li>
@@ -76,18 +82,24 @@
         <div class="working-form">
           @if(editorView()==='overview' || editorView()==='metadata'){
             @for(node of formNodes();track node.id){<article class="record" [attr.data-node-id]="node.id" (contextmenu)="nodeContext($event,node)">
-              <h3><button class="record-heading" [attr.data-object-id]="editorView()==='overview' ? node.id : null" (click)="select(node.id)">{{text(node.kind,node.label)}} – {{recordTitle(node)}}</button></h3>
+              <h3><button class="record-heading" [attr.data-object-id]="editorView()==='overview' ? node.id : null" (click)="select(node.id)">{{text(node.kind,node.label)}}@if(node.kind!=='ablieferung' && node.kind!=='paket'){<ng-container> – {{node.title}}</ng-container>}</button></h3>
               @if(kostPaths()[node.source_id || ''];as filePath){<archive-kost-file-findings [report]="kostReport()" [path]="filePath" [inputSha256]="assessmentSha256()" [preparedId]="frozenCurrent()?.id || null"/>}
               <div class="field-group">
-                @for(field of displayFields(node);track field.id){@if(field.tag!=='zusatzDaten' && (node.kind!=='datei' || field.tag==='name')){<section class="working-field" [hidden]="!secondary() && !primary(field,node)" [attr.data-field-tag]="field.tag" [class.dirty]="drafts().has(field.id!)" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
+                @for(field of displayFields(node);track field.id){@if(!afterSecondaryToggle(field,node)){<section class="working-field" [hidden]="node.kind!=='ablieferung' && !secondary() && !primary(field,node)" [attr.data-field-tag]="field.tag" [class.dirty]="drafts().has(field.id!)" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
                   <div class="field-heading"><label>{{text(field.tag,field.label)}} @if(field.minimum){<span class="required" [title]="text('required')">*</span>}</label></div>
                   <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="busy() || structurePending() || !canEdit() || !field.editable" (changed)="stage(field,$event)"/>
                   </div>
                 </section>}}
                 @if(node.kind==='datei'){<section class="working-field" data-field-tag="id"><div class="field-heading"><label>{{text('id')}} <span class="required" [title]="text('required')">*</span></label></div><div class="field-input"><input class="file-source-id" [attr.aria-label]="text('id')" [value]="node.source_id" readonly></div></section>}
                 <button class="additional-toggle" (click)="secondary.set(!secondary())" [attr.aria-expanded]="secondary()">{{secondary() ? '▾' : '▸'}} {{text('secondaryFields')}}</button>
-                @for(field of displayFields(node);track field.id){@if(field.tag==='zusatzDaten' || (node.kind==='datei' && field.tag!=='name')){
-                  <section class="working-field" [hidden]="!secondary()" [attr.data-field-tag]="field.tag" [class.dirty]="drafts().has(field.id!)" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
+                @for(field of displayFields(node);track field.id){@if(afterSecondaryToggle(field,node)){
+                  @if(node.kind==='paket' && field.tag==='zusatzDaten'){
+                    <section class="working-field indented-secondary" [hidden]="!secondary()" data-field-tag="schemaVersion">
+                      <div class="field-heading"><label for="package-schema-version">{{text('schemaVersion')}} <span class="required" [title]="text('required')">*</span></label></div>
+                      <div class="field-input"><input id="package-schema-version" class="package-schema-version" [value]="doc.schema_version" disabled></div>
+                    </section>
+                  }
+                  <section class="working-field" [hidden]="!secondary()" [attr.data-field-tag]="field.tag" [class.indented-secondary]="node.kind==='ablieferung' || node.kind==='paket'" [class.dirty]="drafts().has(field.id!)" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
                     <div class="field-heading"><label>{{text(field.tag==='eigenschaft' ? 'fileProperties' : field.tag,field.label)}} @if(field.minimum){<span class="required" [title]="text('required')">*</span>}</label></div>
                     <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="busy() || structurePending() || !canEdit() || !field.editable" (changed)="stage(field,$event)"/></div>
                   </section>
