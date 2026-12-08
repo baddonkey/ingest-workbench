@@ -10,6 +10,8 @@ import {ContextMenu,ContextMenuState,ContextCommand} from './context-menu';
 import {KostValidation} from './kost-validation';
 import {KostFileFindings} from './kost-file-findings';
 import {KostEntry,KostReport} from './kost-report.types';
+import {metadataTimeline} from './metadata-timeline';
+import {metadataClosurePeriods} from './metadata-closure-periods';
 
 @Component({selector:'archive-metadata-editor',standalone:true,imports:[CommonModule,FormsModule,MetadataFieldEditor,ContextMenu,KostValidation,KostFileFindings],templateUrl:'./metadata-editor.html',styleUrl:'./metadata-editor.css'})
 export class MetadataEditor implements OnChanges,OnDestroy {
@@ -62,6 +64,8 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   statisticsPage=signal(0);
   statisticsPageItems=computed(()=>this.statisticsSelection()?.items.slice(this.statisticsPage()*100,(this.statisticsPage()+1)*100)||[]);
   statisticsGroups=computed(()=>Object.entries(this.document()?.statistics.objects||{}));
+  statisticsTimeline=computed(()=>metadataTimeline(this.document()?.nodes||[]));
+  statisticsClosurePeriods=computed(()=>metadataClosurePeriods(this.document()?.nodes||[],this.language()));
   statisticsOutcomes=['valid','invalid','recognized','not_assessed'] as const;
   statisticsSeverities=['error','warning','info','validator_error'] as const;
   showStatistics(title:string,items:MetadataStatisticItem[],report?:KostReport){

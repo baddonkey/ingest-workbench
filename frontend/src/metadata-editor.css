@@ -86,6 +86,29 @@
 .preparation-statistics .mono,.statistics-dialog .mono{overflow-wrap:anywhere;white-space:normal}
 .statistics-dialog td{overflow-wrap:anywhere;white-space:pre-wrap}
 .statistics-dialog .editor-actions{align-items:center}
+.statistics-panel{border:1px solid var(--line-dark);background:var(--paper);margin:8px 0}
+.statistics-panel summary{padding:4px 8px;background:var(--control-gradient);color:var(--link);font-weight:650;cursor:pointer}
+.statistics-timeline{overflow:auto}
+.statistics-timeline p{margin:8px;font-size:12px}
+.timeline-chart{--timeline-label:135px;--timeline-plot:520px;position:relative;width:max-content;padding:8px 38px 10px 8px}
+.timeline-rows.has-bars{padding-top:56px}
+.timeline-row{display:grid;grid-template-columns:var(--timeline-label) var(--timeline-plot);align-items:center;min-height:34px;font-size:12px}
+.timeline-track{position:relative;height:16px}
+.timeline-bar{position:absolute;height:100%;min-width:3px;background:#3746a6}
+.timeline-guides{position:absolute;z-index:1;pointer-events:none;top:64px;bottom:10px;left:calc(8px + var(--timeline-label));width:var(--timeline-plot);border-top:1px solid currentColor}
+.timeline-guide{position:absolute;top:-4px;bottom:0;border-left:1px solid var(--line-dark)}
+.timeline-guide.open{border-left:1px dashed currentColor}
+.timeline-guide span{position:absolute;bottom:100%;left:0;transform:rotate(-50deg);transform-origin:left bottom;white-space:nowrap;font-size:10px}
+.timeline-value{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.closure-periods-grid{margin:8px 10px 10px;overflow:auto}
+.closure-periods-grid table{border-collapse:collapse;table-layout:fixed;width:580px;font-size:11px;line-height:15px}
+.closure-periods-grid .closure-category{width:154px}
+.closure-periods-grid .closure-positions{width:150px}
+.closure-periods-grid th,.closure-periods-grid td{height:19px;padding:1px 6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:left;overflow-wrap:anywhere}
+.closure-periods-grid th{font-weight:400}
+.closure-periods-grid :is(th,td):nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
+.closure-sort-order{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;margin-right:7px;width:12px;color:var(--muted);font-size:8px;line-height:8px}
+.closure-sort-order::after{content:'';border-inline:3px solid transparent;border-bottom:3px solid currentColor}
 .metadata-import-dialog{width:min(1200px,calc(100vw - 32px))}
 .metadata-import-dialog .mono,.metadata-import-dialog small{overflow-wrap:anywhere;white-space:normal}
 .metadata-import-dialog label{display:flex;flex-direction:column;gap:4px;margin:6px 0}

@@ -240,6 +240,17 @@ Select **Statistics** below the metadata editor. The version line identifies the
 applied operation and metadata SHA-256; the separate source digest identifies
 the unchanged original SIP. Unsaved proposals do not contribute.
 
+- **Time periods** compares the earliest start and latest end for records
+  creators, submissions, classification systems, dossiers (including subdossiers)
+  and documents. The shared axis shows **open** at both ends. An explicit
+  **keine Angabe** extends the bar to the dashed boundary on that side.
+  For an end date given only as a year, the axis marks the start of the next
+  year so the bar covers the whole stated year. A missing period has no bar.
+  Periods with missing, invalid or reversed bounds are excluded and counted.
+  Gaps between separate periods are not shown.
+- **Closure periods** groups submissions, classification positions and dossiers
+  (including subdossiers) by their recorded closure category and period. Blank
+  fields stay blank; the table does not infer or calculate closure periods.
 - **Content files** and **Content size (bytes)** describe retained payload bytes.
   Object-type counts describe canonical metadata objects, including inventory
   files and directories; a shared file is not counted again for each logical

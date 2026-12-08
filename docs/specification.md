@@ -133,7 +133,14 @@ source ZIP digest and transfer revision read. Historical API projections use
 the requested operation's metadata, not current-head metadata. Counts cover
 canonical objects, retained payload files/bytes, populated/empty scalar form
 fields, unmet exposed field/attribute requirements, broken file references and
-unreferenced payload files. Field indicators are not a semantic completeness
+unreferenced payload files. The time-period diagram shows the earliest start and
+latest end of creator, submission, classification-system, dossier (including
+subdossier) and document periods. Explicit `keine Angabe` bounds are open in the
+corresponding direction. The diagram does not represent gaps and counts periods
+with missing, invalid or reversed bounds separately. The closure-period table
+counts submissions, classification positions and dossiers (including subdossiers)
+by their recorded closure category and period, without inferring absent values.
+Field indicators are not a semantic completeness
 grade or a substitute for trusted XSD/receipt checks. Drilldowns preserve the
 binding and open known objects/fields; lists are paged in groups of 100.
 Format/finding counts require a structured report for the exact assessed artifact

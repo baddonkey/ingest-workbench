@@ -110,6 +110,59 @@
           @if(editorView()==='statistics'){
             <section class="preparation-statistics" [attr.aria-label]="text('statistics')">
               <h3>{{text('statistics')}}</h3>
+              <details class="statistics-panel statistics-timeline" open>
+                <summary>{{text('statisticsPeriods')}}</summary>
+                <p>{{text('statisticsPeriodsHelp')}}</p>
+                @if(statisticsTimeline();as timeline){
+                  <div class="timeline-chart">
+                    @if(timeline.hasBars){
+                      <div class="timeline-guides" aria-hidden="true">
+                        <div class="timeline-guide open" style="left:0"><span>{{text('statisticsPeriodsOpen')}}</span></div>
+                        @for(tick of timeline.ticks;track tick.date){
+                          <div class="timeline-guide" [style.left.%]="tick.position"><span>{{tick.date | date:'dd.MM.yyyy':'UTC'}}</span></div>
+                        }
+                        <div class="timeline-guide open" style="left:100%"><span>{{text('statisticsPeriodsOpen')}}</span></div>
+                      </div>
+                    }
+                    <div class="timeline-rows" [class.has-bars]="timeline.hasBars">
+                      @for(row of timeline.rows;track row.kind){
+                        @let rangeLabel = row.start && row.end
+                          ? (row.start==='open'?text('statisticsPeriodsOpen'):row.start.label)+' – '+(row.end==='open'?text('statisticsPeriodsOpen'):row.end.label)
+                          : text('statisticsPeriodsMissing');
+                        @let detail = row.omitted ? rangeLabel+' · '+row.omitted+' '+text('statisticsPeriodsOmitted') : rangeLabel;
+                        <div class="timeline-row" [attr.title]="detail">
+                          <span>{{text(row.kind==='provenienz'?'aktenbildnerName':row.kind)}}<span class="timeline-value">: {{detail}}</span></span>
+                          <div class="timeline-track" aria-hidden="true">
+                            @if(row.bar;as bar){
+                              <span class="timeline-bar" [style.left.%]="bar.start" [style.width.%]="bar.end-bar.start"></span>
+                            }
+                          </div>
+                        </div>
+                      }
+                    </div>
+                  </div>
+                }
+              </details>
+              <details class="statistics-panel statistics-closure-periods" open>
+                <summary>{{text('statisticsClosurePeriods')}}</summary>
+                <div class="closure-periods-grid">
+                  <table [attr.aria-label]="text('statisticsClosurePeriods')">
+                    <colgroup><col class="closure-category"><col><col><col class="closure-positions"><col></colgroup>
+                    <thead><tr>
+                      <th scope="col"><span class="closure-sort-order" aria-hidden="true">1</span>{{text('schutzfristenkategorie')}}</th>
+                      <th scope="col"><span class="closure-sort-order" aria-hidden="true">2</span>{{text('schutzfrist')}}</th>
+                      <th scope="col">{{text('ablieferung')}}</th>
+                      <th scope="col">{{text('statisticsClassificationPositions')}}</th>
+                      <th scope="col">{{text('statisticsDossiers')}}</th>
+                    </tr></thead>
+                    <tbody>
+                      @for(group of statisticsClosurePeriods();track group.key){
+                        <tr><td>{{group.category}}</td><td>{{group.period}}</td><td>{{group.ablieferung || ''}}</td><td>{{group.ordnungssystemposition || ''}}</td><td>{{group.dossier || ''}}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </details>
               <p class="search-version mono">{{text('searchWorkingVersion')}} · {{doc.statistics.binding.operation_id || text('statisticsInitial')}} · {{doc.statistics.binding.metadata_sha256}}</p>
               <p class="mono">{{text('statisticsSource')}}: {{doc.statistics.binding.source_sha256}}</p>
               <p>{{text('statisticsScope')}}</p>
