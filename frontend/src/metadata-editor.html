@@ -163,6 +163,48 @@
                   </table>
                 </div>
               </details>
+              <details class="statistics-panel statistics-filing" open>
+                <summary>{{text('statisticsFiling')}}</summary>
+                <table class="summary-table"><tbody>
+                  <tr><th scope="row">{{text('statisticsFilingPositions')}}</th><td>{{statisticsFiling().classificationPositions}}</td></tr>
+                  <tr><th scope="row">{{text('statisticsFilingDossiers')}}</th><td>{{statisticsFiling().dossiers}}</td></tr>
+                  <tr><th scope="row">{{text('statisticsFilingPositionDepth')}}</th><td>{{statisticsFiling().maxClassificationDepth}}</td></tr>
+                  <tr><th scope="row">{{text('statisticsFilingSubdossierDepth')}}</th><td>{{statisticsFiling().maxSubdossierDepth}}</td></tr>
+                  <tr><th scope="row">{{text('statisticsFilingDocuments')}}</th><td>{{statisticsFiling().documents}}</td></tr>
+                  <tr><th scope="row">{{text('statisticsFilingFolders')}}</th><td>{{statisticsFiling().folders}}</td></tr>
+                </tbody></table>
+              </details>
+              <details class="statistics-panel statistics-technical" open>
+                <summary>{{text('statisticsTechnical')}}</summary>
+                <table class="summary-table"><tbody>
+                  <tr><th scope="row">{{text('statisticsTechnicalMetadataSize')}}</th><td>{{doc.statistics.metadata_bytes / 1048576 | number:'1.2-2'}}</td></tr>
+                  <tr><th scope="row">{{text('statisticsTechnicalPackageFiles')}}</th><td>{{doc.statistics.zip_members}}</td></tr>
+                </tbody></table>
+              </details>
+              <details class="statistics-panel statistics-classification-details" open>
+                <summary>{{text('statisticsClassificationDetails')}}</summary>
+                <div class="closure-periods-grid"><table [attr.aria-label]="text('statisticsClassificationDetails')"><thead><tr>
+                  <th scope="col">{{text('statisticsClassificationLevel')}}</th><th scope="col">{{text('statisticsClassificationPositionCount')}}</th>
+                </tr></thead><tbody>@for(row of statisticsDetails().classificationLevels;track row.level){
+                  <tr><td>{{row.level}}</td><td>{{row.positions}}</td></tr>
+                }</tbody></table></div>
+              </details>
+              <details class="statistics-panel statistics-dossier-details" open>
+                <summary>{{text('statisticsDossierDetails')}}</summary>
+                <div class="closure-periods-grid"><table [attr.aria-label]="text('statisticsDossierDetails')"><thead><tr>
+                  <th scope="col">{{text('statisticsSubdossierLevel')}}</th><th scope="col">{{text('statisticsSubdossierCount')}}</th>
+                </tr></thead><tbody>@for(row of statisticsDetails().subdossierLevels;track row.level){
+                  <tr><td>{{row.level}}</td><td>{{row.subdossiers}}</td></tr>
+                }</tbody></table></div>
+              </details>
+              <details class="statistics-panel statistics-document-details" open>
+                <summary>{{text('statisticsDocumentDetails')}}</summary>
+                <div class="closure-periods-grid"><table [attr.aria-label]="text('statisticsDocumentDetails')"><thead><tr>
+                  <th scope="col">{{text('statisticsFilesPerDocument')}}</th><th scope="col">{{text('statisticsDocumentsByFiles')}}</th>
+                </tr></thead><tbody>@for(row of statisticsDetails().documentsByFileCount;track row.files){
+                  <tr><td>{{row.files}}</td><td>{{row.documents}}</td></tr>
+                }</tbody></table></div>
+              </details>
               <p class="search-version mono">{{text('searchWorkingVersion')}} · {{doc.statistics.binding.operation_id || text('statisticsInitial')}} · {{doc.statistics.binding.metadata_sha256}}</p>
               <p class="mono">{{text('statisticsSource')}}: {{doc.statistics.binding.source_sha256}}</p>
               <p>{{text('statisticsScope')}}</p>

@@ -12,6 +12,8 @@ import {KostFileFindings} from './kost-file-findings';
 import {KostEntry,KostReport} from './kost-report.types';
 import {metadataTimeline} from './metadata-timeline';
 import {metadataClosurePeriods} from './metadata-closure-periods';
+import {metadataFilingStatistics} from './metadata-filing-statistics';
+import {metadataDetailStatistics} from './metadata-detail-statistics';
 
 @Component({selector:'archive-metadata-editor',standalone:true,imports:[CommonModule,FormsModule,MetadataFieldEditor,ContextMenu,KostValidation,KostFileFindings],templateUrl:'./metadata-editor.html',styleUrl:'./metadata-editor.css'})
 export class MetadataEditor implements OnChanges,OnDestroy {
@@ -66,6 +68,14 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   statisticsGroups=computed(()=>Object.entries(this.document()?.statistics.objects||{}));
   statisticsTimeline=computed(()=>metadataTimeline(this.document()?.nodes||[]));
   statisticsClosurePeriods=computed(()=>metadataClosurePeriods(this.document()?.nodes||[],this.language()));
+  statisticsFiling=computed(()=>{
+    const doc=this.document();
+    return metadataFilingStatistics(doc?.nodes||[],doc?.navigation.classification||[],doc?.navigation.hierarchy||[]);
+  });
+  statisticsDetails=computed(()=>{
+    const doc=this.document();
+    return metadataDetailStatistics(doc?.nodes||[],doc?.navigation.classification||[],doc?.navigation.hierarchy||[]);
+  });
   statisticsOutcomes=['valid','invalid','recognized','not_assessed'] as const;
   statisticsSeverities=['error','warning','info','validator_error'] as const;
   showStatistics(title:string,items:MetadataStatisticItem[],report?:KostReport){

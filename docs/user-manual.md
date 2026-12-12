@@ -251,6 +251,15 @@ the unchanged original SIP. Unsaved proposals do not contribute.
 - **Closure periods** groups submissions, classification positions and dossiers
   (including subdossiers) by their recorded closure category and period. Blank
   fields stay blank; the table does not infer or calculate closure periods.
+- **Filing structure** reports classification-position, top-level dossier,
+   document and folder counts, plus the deepest classification-position and
+   subdossier levels. Depth follows the relevant navigator tree: first-level
+   classification positions and subdossiers are level 1.
+- **Technical details** shows the applied `metadata.xml` size in MB, rounded to
+   two decimal places, and the number of files in the original ZIP package.
+- **Classification system details** and **Dossier details** count positions and
+   subdossiers by hierarchy level. **Document details** groups documents by how
+   many files they reference.
 - **Content files** and **Content size (bytes)** describe retained payload bytes.
   Object-type counts describe canonical metadata objects, including inventory
   files and directories; a shared file is not counted again for each logical

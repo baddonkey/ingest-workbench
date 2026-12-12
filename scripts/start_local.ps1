@@ -36,8 +36,14 @@ try {
             $identity = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/public-config' -TimeoutSec 2
             $discovery = $identity.keycloak_url.TrimEnd('/') + '/realms/' + $identity.realm + '/.well-known/openid-configuration'
             $probe = [UriBuilder]$discovery
-            if ($probe.Host -eq 'localhost') { $probe.Host = '127.0.0.1' }
-            $null = Invoke-WebRequest -Uri $probe.Uri -TimeoutSec 2 -UseBasicParsing
+            $curlArgs = @('--silent', '--fail', '--output', 'NUL', '--write-out', '%{http_code}', '--max-time', '2')
+            if ($probe.Host -eq 'localhost' -or $probe.Host.EndsWith('.localhost', [StringComparison]::OrdinalIgnoreCase)) {
+                $curlArgs += @('--resolve', ($probe.Host + ':' + $probe.Port + ':127.0.0.1'))
+            }
+            if ($probe.Scheme -eq 'https') { $curlArgs += '--ssl-no-revoke' }
+            $curlArgs += $probe.Uri.AbsoluteUri
+            $discoveryStatus = (& curl.exe @curlArgs) -join ''
+            if ($LASTEXITCODE -ne 0 -or $discoveryStatus -ne '200') { throw 'Keycloak discovery request failed.' }
         } catch { $pending += 'shared Keycloak discovery' }
         if ($pending.Count -eq 0) { break }
         Write-Output ('Waiting for local readiness: ' + ($pending -join ', '))

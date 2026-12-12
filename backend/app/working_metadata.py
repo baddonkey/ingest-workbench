@@ -1,5 +1,7 @@
 """Versioned applied metadata operations, immutable history and named checkpoints."""
+import io
 import json
+import zipfile
 from lxml import etree as ET
 from . import editor_fields as fields
 from .packages import MAX_EXPANDED, PackageError, inspect, members, xml, sha
@@ -106,14 +108,18 @@ def workspace(service, ident, tenant, sip_id, operation_id=None):
     nodes,_ = fields.catalog(root,info,identities=identities)
     payload=(inspect(content.prepared(service.blob,sip,records,data),sip['profile'],service.schemas)['files']
              if any(r['kind']==content.KIND for r in records) else sip['files'])
+    with zipfile.ZipFile(io.BytesIO(service.blob(sip['sha256']))) as archive:
+        zip_members=sum(not entry.is_dir() for entry in archive.infolist())
+    statistics=preparation_statistics.project(root,nodes,payload,
+        {'source_sha256':sip['sha256'],'metadata_sha256':sha(data),
+         'operation_id':operation_id or state['head'],'revision':body['revision']},identities)
+    statistics.update(metadata_bytes=len(data),zip_members=zip_members)
     from .prepared_inputs import history as frozen_history
     return {'sip_id':sip_id,'source_sha256':sip['sha256'],'source_metadata_sha256':sha(original),
             'profile':sip['profile'],'schema_version':sip['schema_version'],'revision':body['revision'],'state':state,'nodes':nodes,
             'content_files':{n['id']:payload[n['source_id']] for n in nodes
                              if n['kind']=='datei' and n['source_id'] in payload},
-            'statistics':preparation_statistics.project(root,nodes,payload,
-                {'source_sha256':sip['sha256'],'metadata_sha256':sha(data),
-                 'operation_id':operation_id or state['head'],'revision':body['revision']},identities),
+            'statistics':statistics,
             'navigation':fields.navigation(root,nodes,identities),
             'history':history(body,sip_id),'notes':notes.state(records),'reorder_groups':hierarchy.groups(root,identities),
             'creation_options':creation.options(root,info,identities),'prepared_inputs':frozen_history(body,sip_id),

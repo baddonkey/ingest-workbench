@@ -59,6 +59,11 @@ npm --prefix frontend run build
 npm --prefix frontend run test:browser
 ```
 
+The authenticated Statistics browser flow requires `ARCHIVE_BROWSER_USERNAME`,
+`ARCHIVE_BROWSER_PASSWORD` and the explicitly approved `ARCHIVE_BROWSER_ARCHIVE_ID`
+for a dedicated shared-realm test account. It is skipped when any is unset. Do
+not commit credentials or browser state.
+
 See the [specification](docs/specification.md#purpose-and-boundary) for acceptance boundaries and current implementation limits.
 
 

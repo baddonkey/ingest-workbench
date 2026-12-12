@@ -49,6 +49,8 @@ class WorkingTests(WorkingFixture):
         self.assertEqual(len(stats['payload_files']),len(self.sip['files']))
         original_data=self.service.blob(self.sip['sha256'])
         original=members(original_data)
+        self.assertEqual(stats['metadata_bytes'],len(original[self.sip['metadata_path']]))
+        self.assertEqual(stats['zip_members'],len(original))
         self.assertEqual(stats['payload_bytes'],sum(len(original[file['path']]) for file in self.sip['files'].values()))
         self.assertEqual(self.current(),retained)
         node,field=self.find_field('provenienz','systemBeschreibung')
@@ -56,6 +58,8 @@ class WorkingTests(WorkingFixture):
         record=self.edit('provenienz','systemBeschreibung','Populated for exact-version statistics')['operation']
         changed=self.document()['statistics']
         self.assertEqual(changed['binding']['operation_id'],record['id'])
+        self.assertEqual(changed['metadata_bytes'],len(self.service.blob(record['after_metadata_sha256'])))
+        self.assertEqual(changed['zip_members'],stats['zip_members'])
         self.assertEqual(changed['populated_scalar_fields'],stats['populated_scalar_fields']+int(was_empty))
         self.assertFalse(any(item['field_id']==field['id'] for item in changed['empty_scalar_fields']))
         self.edit()
