@@ -4,12 +4,12 @@ import {FormsModule} from '@angular/forms';
 import {ArchiveApi} from './archive-api';
 import {KEYCLOAK} from './identity';
 import {MetadataFieldEditor} from './metadata-field';
-import {ContentChange,MetadataField,MetadataFieldChange,MetadataObject,MetadataRow,MetadataWorkspace,MetadataOperation,PreparedInput,PreparedSelection,PreparationNote,ReorderGroup,CreationOption,MetadataNavigator,MetadataTreeObject,MetadataSample,MetadataStatisticItem,PreparationStatistics,MetadataImportSource,MetadataImportDecision} from './metadata-editor.types';
+import {ContentChange,MetadataField,MetadataFieldChange,MetadataObject,MetadataRow,MetadataWorkspace,MetadataOperation,PreparedInput,PreparedSelection,PreparationNote,ReorderGroup,CreationOption,MetadataNavigator,MetadataTreeObject,MetadataSample,MetadataImportSource,MetadataImportDecision} from './metadata-editor.types';
 import {EditorLanguage,editorText} from './metadata-editor.locale';
 import {ContextMenu,ContextMenuState,ContextCommand} from './context-menu';
 import {KostValidation} from './kost-validation';
 import {KostFileFindings} from './kost-file-findings';
-import {KostEntry,KostReport} from './kost-report.types';
+import {KostReport} from './kost-report.types';
 import {metadataTimeline} from './metadata-timeline';
 import {metadataClosurePeriods} from './metadata-closure-periods';
 import {metadataFilingStatistics} from './metadata-filing-statistics';
@@ -61,11 +61,6 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     this.chooseEditor('validation');
     this.openKostValidation(this.latestFrozen()?.id || 'received');
   }
-  statisticsDialog=viewChild<ElementRef<HTMLDialogElement>>('statisticsDialog');
-  statisticsSelection=signal<{title:string;items:MetadataStatisticItem[];binding:PreparationStatistics['binding'];report?:KostReport}|null>(null);
-  statisticsPage=signal(0);
-  statisticsPageItems=computed(()=>this.statisticsSelection()?.items.slice(this.statisticsPage()*100,(this.statisticsPage()+1)*100)||[]);
-  statisticsGroups=computed(()=>Object.entries(this.document()?.statistics.objects||{}));
   statisticsTimeline=computed(()=>metadataTimeline(this.document()?.nodes||[]));
   statisticsClosurePeriods=computed(()=>metadataClosurePeriods(this.document()?.nodes||[],this.language()));
   statisticsFiling=computed(()=>{
@@ -76,37 +71,6 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     const doc=this.document();
     return metadataDetailStatistics(doc?.nodes||[],doc?.navigation.classification||[],doc?.navigation.hierarchy||[]);
   });
-  statisticsOutcomes=['valid','invalid','recognized','not_assessed'] as const;
-  statisticsSeverities=['error','warning','info','validator_error'] as const;
-  showStatistics(title:string,items:MetadataStatisticItem[],report?:KostReport){
-    const binding=this.document()?.statistics.binding;if(!binding)return;
-    this.statisticsSelection.set({title,items,binding,report});this.statisticsPage.set(0);this.statisticsDialog()?.nativeElement.showModal();
-  }
-  private statisticReportItem(entry:KostEntry,detail:string):MetadataStatisticItem{
-    const path=entry.path;
-    const node=path?this.document()?.nodes.find(node=>node.kind==='datei' && this.kostPaths()[node.source_id||'']===path):undefined;
-    return {node_id:node?.id||null,title:node?.title||path||entry.reported_path||this.text('paket'),detail};
-  }
-  showFormatStatistics(outcome:typeof this.statisticsOutcomes[number]){
-    const items=(this.searchReport()?.entries||[]).filter(entry=>entry.scope==='file' && entry.outcome===outcome)
-      .map(entry=>this.statisticReportItem(entry,[entry.reported_path,entry.check,entry.format_version].filter(Boolean).join(' · ')));
-    this.showStatistics(this.text('stat_'+outcome),items,this.searchReport()||undefined);
-  }
-  showFindingStatistics(severity:typeof this.statisticsSeverities[number]){
-    const items=(this.searchReport()?.entries||[]).flatMap(entry=>entry.findings.filter(finding=>finding.severity===severity)
-      .map(finding=>this.statisticReportItem(entry,[entry.reported_path,finding.module,finding.message].filter(Boolean).join(' · '))));
-    this.showStatistics(this.text('finding_'+severity),items,this.searchReport()||undefined);
-  }
-  openStatistic(item:MetadataStatisticItem){
-    if(!item.node_id)return;
-    const node=this.document()?.nodes.find(node=>node.id===item.node_id);if(!node)return;
-    this.statisticsDialog()?.nativeElement.close();this.select(node.id);
-    const field=node.fields.find(field=>field.id===item.field_id);
-    if(field){
-      this.secondary.set(true);
-      afterNextRender(()=>this.editorLayout()?.nativeElement.querySelector<HTMLElement>('[data-node-id="'+CSS.escape(node.id)+'"] [data-field-tag="'+CSS.escape(field.tag)+'"]')?.scrollIntoView({block:'nearest'}),{injector:this.injector});
-    }
-  }
   openKostValidation(target?:string){this.setTool('kost');this.kostPanel()?.show(target ?? this.kostPanel()?.chosen() ?? 'received');}
   startSplitterDrag(event:PointerEvent){
     if(event.button!==0)return;

@@ -115,7 +115,64 @@ test('detail statistics group positions and subdossiers by level and documents b
   });
 });
 
-test('preparation statistics bind applied metadata and drill down without including pending changes',async({page})=>{
+test('filing and document statistics exclude documents inside Mappen',()=>{
+  const node=(id:string,kind:string):MetadataObject=>({
+    id,kind,label:kind,title:kind,path:'',source_id:null,depth:0,fields:[]
+  });
+  const nodes=[node('dossier','dossier'),node('folder','mappe'),node('nested-folder','mappe'),
+    node('nested-dossier','subdossier'),node('direct','dokument'),node('inside','dokument'),
+    node('deep','dokument'),node('file','datei'),node('premis','datei')];
+  const hierarchy=[
+    {key:'dossier',object_id:'dossier',parent_key:null,depth:0},
+    {key:'folder',object_id:'folder',parent_key:'dossier',depth:1},
+    {key:'nested-folder',object_id:'nested-folder',parent_key:'folder',depth:2},
+    {key:'nested-dossier',object_id:'nested-dossier',parent_key:'nested-folder',depth:3},
+    {key:'direct',object_id:'direct',parent_key:'dossier',depth:1},
+    {key:'inside',object_id:'inside',parent_key:'folder',depth:2},
+    {key:'deep',object_id:'deep',parent_key:'nested-dossier',depth:4},
+    {key:'file',object_id:'file',parent_key:'direct',depth:2},
+    {key:'premis',object_id:'premis',parent_key:'direct',depth:2},
+    {key:'inside-file',object_id:'file',parent_key:'inside',depth:3}
+  ];
+  expect(metadataFilingStatistics(nodes,[],hierarchy)).toMatchObject({documents:1,folders:2});
+  expect(metadataDetailStatistics(nodes,[],hierarchy).documentsByFileCount).toEqual([{files:2,documents:1}]);
+});
+
+test('classification ancestry excludes documents when the hierarchy starts below a Mappe',()=>{
+  const node=(id:string,kind:string):MetadataObject=>({id,kind,label:kind,title:kind,path:'',source_id:null,depth:0,fields:[]});
+  const nodes=[node('folder','mappe'),node('dossier','dossier'),node('document','dokument')];
+  const classification=[
+    {key:'class-folder',object_id:'folder',parent_key:null,depth:0},
+    {key:'class-dossier',object_id:'dossier',parent_key:'class-folder',depth:1},
+    {key:'class-document',object_id:'document',parent_key:'class-dossier',depth:2}
+  ];
+  const hierarchy=[
+    {key:'dossier',object_id:'dossier',parent_key:null,depth:0},
+    {key:'document',object_id:'document',parent_key:'dossier',depth:1}
+  ];
+  expect(metadataFilingStatistics(nodes,classification,hierarchy)).toMatchObject({documents:0,folders:1});
+  expect(metadataDetailStatistics(nodes,classification,hierarchy).documentsByFileCount).toEqual([]);
+});
+
+test('document details match reference counts when a Mappe contains ten files',()=>{
+  const node=(id:string,kind:string):MetadataObject=>({id,kind,label:kind,title:kind,path:'',source_id:null,depth:0,fields:[]});
+  const nodes=[node('dossier','dossier'),node('folder','mappe'),node('file','datei'),
+    ...Array.from({length:5},(_,index)=>node('document'+index,'dokument'))];
+  const hierarchy=[
+    {key:'dossier',object_id:'dossier',parent_key:null,depth:0},
+    {key:'folder',object_id:'folder',parent_key:'dossier',depth:1},
+    ...[2,4,5,6,10].flatMap((count,index)=>[
+      {key:'document'+index,object_id:'document'+index,parent_key:index===4?'folder':'dossier',depth:index===4?2:1},
+      ...Array.from({length:count},(_,file)=>({key:`file-${index}-${file}`,object_id:'file',parent_key:'document'+index,depth:3}))
+    ])
+  ];
+  expect(metadataFilingStatistics(nodes,[],hierarchy).documents).toBe(4);
+  expect(metadataDetailStatistics(nodes,[],hierarchy).documentsByFileCount).toEqual([
+    {files:2,documents:1},{files:4,documents:1},{files:5,documents:1},{files:6,documents:1}
+  ]);
+});
+
+test('preparation statistics reflect applied metadata without including pending changes',async({page})=>{
   test.setTimeout(120_000);
   const username=process.env['ARCHIVE_BROWSER_USERNAME'];
   const password=process.env['ARCHIVE_BROWSER_PASSWORD'];
@@ -141,9 +198,8 @@ test('preparation statistics bind applied metadata and drill down without includ
   const loaded=page.waitForResponse(response=>response.url().endsWith('/preparation')&&response.ok());await page.getByRole('button',{name:'Open Ingest Packager',exact:true}).click();
   const response=await loaded,base=new URL(response.url()).pathname,doc:MetadataWorkspace=await response.json();
   const editor=page.getByRole('region',{name:'Versioned metadata editor'}),statistics=editor.getByRole('region',{name:'Statistics',exact:true});
-  const row=(name:string)=>statistics.getByRole('row').filter({has:page.getByRole('rowheader',{name,exact:true})});
   const openStatistics=()=>editor.locator('.editor-type-tabs').getByRole('button',{name:'Statistics',exact:true}).click();
-  await openStatistics();await expect(statistics).toContainText(doc.statistics.binding.metadata_sha256);
+  await openStatistics();await expect(statistics.getByRole('rowheader',{name:'Content files',exact:true})).toHaveCount(0);
   const periods=statistics.locator('.statistics-timeline');
   await expect(periods.locator('summary')).toHaveText('Time periods');
   await expect(periods.locator('.timeline-row')).toHaveCount(5);
@@ -165,7 +221,7 @@ test('preparation statistics bind applied metadata and drill down without includ
   await expect(filingPanel.locator('summary')).toHaveText('Filing structure');
   await expect(filingPanel.locator('tbody th')).toHaveText([
     'Classification positions','Dossiers (excluding subdossiers)',
-    'Maximum classification position depth','Maximum subdossier depth','Documents','Folders'
+    'Maximum classification position depth','Maximum subdossier depth','Documents (outside folders)','Folders'
   ]);
   await expect(filingPanel.locator('tbody td')).toHaveText([
     String(filing.classificationPositions),String(filing.dossiers),
@@ -174,9 +230,9 @@ test('preparation statistics bind applied metadata and drill down without includ
   ]);
   const technicalPanel=editor.locator('.statistics-filing + .statistics-technical');
   await expect(technicalPanel.locator('summary')).toHaveText('Technical details');
-  await expect(technicalPanel.locator('tbody th')).toHaveText(['metadata.xml size (MB)','Files in package']);
+  await expect(technicalPanel.locator('tbody th')).toHaveText(['metadata.xml size (MB)','Files in package (excluding metadata.xml, XSD and PREMIS)']);
   await expect(technicalPanel.locator('tbody td')).toHaveText([
-    (doc.statistics.metadata_bytes/1048576).toFixed(2),String(doc.statistics.zip_members)
+    (doc.statistics.metadata_bytes/1048576).toFixed(2),String(doc.statistics.package_file_count)
   ]);
   const details=metadataDetailStatistics(doc.nodes,doc.navigation.classification,doc.navigation.hierarchy);
   const classificationDetails=editor.locator('.statistics-classification-details');
@@ -214,18 +270,9 @@ test('preparation statistics bind applied metadata and drill down without includ
   await closurePanel.locator('summary').click();await expect(closureTable).toBeHidden();
   await closurePanel.locator('summary').click();await expect(closureTable).toBeVisible();
   await editor.getByRole('combobox',{name:'Sprache',exact:true}).selectOption('en');
-  await expect(row('Content files').getByRole('button')).toHaveText(String(doc.statistics.payload_files.length));
-  await expect(row('Broken file references').getByRole('button')).toHaveText('0');
-  await expect(statistics.getByText('Format assessment entries for this input',{exact:true})).toHaveCount(0);
-  await row('Dossier').getByRole('button').click();
-  const dialog=editor.getByRole('dialog',{name:'Statistics · Dossier',exact:true});
-  await expect(dialog.locator('tbody tr')).toHaveCount(doc.statistics.objects['dossier'].length);
-  const dossier=doc.statistics.objects['dossier'][0];
-  await dialog.getByRole('button',{name:dossier.title,exact:true}).click();await expect(dialog).toBeHidden();
+  await editor.locator('.editor-type-tabs').getByRole('button',{name:'Dossier',exact:true}).click();
   await editor.getByRole('textbox',{name:'Title',exact:true}).fill('Pending statistics title <literal>');
-  await openStatistics();await row('Dossier').getByRole('button').click();
-  await expect(dialog).toContainText(dossier.title);await expect(dialog).not.toContainText('Pending statistics title');
-  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await openStatistics();await expect(filingPanel.locator('tbody td').nth(1)).toHaveText(String(filing.dossiers));
   await editor.locator('.workspace-status input').fill('Review exact-version statistics after one applied title change.');
   const reloaded=page.waitForResponse(response=>response.url().endsWith(base)&&response.ok());
   await editor.locator('.reference-toolbar').getByRole('button',{name:'Save',exact:true}).click();
@@ -233,25 +280,11 @@ test('preparation statistics bind applied metadata and drill down without includ
   expect(applied.statistics.binding.metadata_sha256).not.toBe(doc.statistics.binding.metadata_sha256);
   expect(applied.statistics.binding.operation_id).toBe(applied.history[0].id);
   expect(applied.statistics.payload_bytes).toBe(doc.statistics.payload_bytes);
-  await openStatistics();await expect(statistics).toContainText(applied.statistics.binding.metadata_sha256);
-  await row('Dossier').getByRole('button').click();await expect(dialog).toContainText('Pending statistics title <literal>');
-  await dialog.getByRole('button',{name:'Close',exact:true}).click();
-  await row('Empty scalar schema fields').getByRole('button').click();
-  const empty=editor.getByRole('dialog',{name:'Statistics · Empty scalar schema fields',exact:true});
-  const count=applied.statistics.empty_scalar_fields.length;
-  await expect(empty.locator('tbody tr')).toHaveCount(Math.min(100,count));
-  if(count>100){
-    await empty.getByRole('button',{name:'Next',exact:true}).click();
-    await expect(empty.locator('tbody tr')).toHaveCount(Math.min(100,count-100));
-    await empty.getByRole('button',{name:'Previous',exact:true}).click();
-  }
-  const target=applied.statistics.empty_scalar_fields[0];
-  await empty.locator('tbody tr').first().getByRole('button').click();await expect(empty).toBeHidden();
-  const node=applied.nodes.find(node=>node.id===target.node_id)!,field=node.fields.find(field=>field.id===target.field_id)!;
-  await expect(editor.locator('[data-node-id="'+node.id+'"] [data-field-tag="'+field.tag+'"]')).toBeInViewport();
+  await openStatistics();await expect(filingPanel.locator('tbody td').nth(1)).toHaveText(String(filing.dossiers));
   if(process.env['ARCHIVE_UPDATE_DOCS']==='true'){
     const viewport=page.viewportSize()!;await page.setViewportSize({width:1600,height:1300});await editor.getByRole('separator').press('End');await openStatistics();
-    await page.screenshot({path:resolve('..','docs','images','preparation-statistics.png'),fullPage:true});await page.setViewportSize(viewport);
+    await statistics.locator('.statistics-technical').scrollIntoViewIfNeeded();
+    await editor.locator('.object-editor').screenshot({path:resolve('..','docs','images','preparation-statistics.png')});await page.setViewportSize(viewport);
   }
   expect(errors).toEqual([]);
 });

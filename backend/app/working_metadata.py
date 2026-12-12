@@ -109,11 +109,13 @@ def workspace(service, ident, tenant, sip_id, operation_id=None):
     payload=(inspect(content.prepared(service.blob,sip,records,data),sip['profile'],service.schemas)['files']
              if any(r['kind']==content.KIND for r in records) else sip['files'])
     with zipfile.ZipFile(io.BytesIO(service.blob(sip['sha256']))) as archive:
-        zip_members=sum(not entry.is_dir() for entry in archive.infolist())
+        entries=archive.infolist()
+        zip_members=sum(not entry.is_dir() for entry in entries)
+    package_file_count=preparation_statistics.package_file_count(members(service.blob(sip['sha256'])),sip['metadata_path'])
     statistics=preparation_statistics.project(root,nodes,payload,
         {'source_sha256':sip['sha256'],'metadata_sha256':sha(data),
          'operation_id':operation_id or state['head'],'revision':body['revision']},identities)
-    statistics.update(metadata_bytes=len(data),zip_members=zip_members)
+    statistics.update(metadata_bytes=len(data),zip_members=zip_members,package_file_count=package_file_count)
     from .prepared_inputs import history as frozen_history
     return {'sip_id':sip_id,'source_sha256':sip['sha256'],'source_metadata_sha256':sha(original),
             'profile':sip['profile'],'schema_version':sip['schema_version'],'revision':body['revision'],'state':state,'nodes':nodes,

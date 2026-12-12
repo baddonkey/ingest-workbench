@@ -40,6 +40,15 @@ class WorkingFixture(drafts.DraftFixture):
 
 
 class WorkingTests(WorkingFixture):
+    def test_package_file_count_excludes_metadata_schema_and_premis(self):
+        files={'header/metadata.xml':b'<paket/>', 'header/schema.XsD':b'<schema/>',
+               'content/data.pdf':b'pdf', 'content/data.XML':b'<record/>',
+               'content/sidecar.XML':b'<premis xmlns="http://www.loc.gov/premis/v3"/>',
+               'content/legacy.xml':b'<premis xmlns="info:lc/xmlns/premis-v2"/>',
+               'content/other.xml':b'<premis xmlns="urn:other"/>',
+               'content/invalid.xml':b'<broken', 'content/data.xml.txt':b'text'}
+        self.assertEqual(preparation_statistics.package_file_count(files,'header/metadata.xml'),5)
+
     def test_statistics_bind_current_and_historical_metadata_without_mutating_receipt(self):
         before=self.document();retained=self.current()
         stats=before['statistics']
@@ -51,6 +60,7 @@ class WorkingTests(WorkingFixture):
         original=members(original_data)
         self.assertEqual(stats['metadata_bytes'],len(original[self.sip['metadata_path']]))
         self.assertEqual(stats['zip_members'],len(original))
+        self.assertEqual(stats['package_file_count'],preparation_statistics.package_file_count(original,self.sip['metadata_path']))
         self.assertEqual(stats['payload_bytes'],sum(len(original[file['path']]) for file in self.sip['files'].values()))
         self.assertEqual(self.current(),retained)
         node,field=self.find_field('provenienz','systemBeschreibung')
@@ -60,6 +70,7 @@ class WorkingTests(WorkingFixture):
         self.assertEqual(changed['binding']['operation_id'],record['id'])
         self.assertEqual(changed['metadata_bytes'],len(self.service.blob(record['after_metadata_sha256'])))
         self.assertEqual(changed['zip_members'],stats['zip_members'])
+        self.assertEqual(changed['package_file_count'],stats['package_file_count'])
         self.assertEqual(changed['populated_scalar_fields'],stats['populated_scalar_fields']+int(was_empty))
         self.assertFalse(any(item['field_id']==field['id'] for item in changed['empty_scalar_fields']))
         self.edit()

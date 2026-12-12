@@ -178,7 +178,7 @@
                 <summary>{{text('statisticsTechnical')}}</summary>
                 <table class="summary-table"><tbody>
                   <tr><th scope="row">{{text('statisticsTechnicalMetadataSize')}}</th><td>{{doc.statistics.metadata_bytes / 1048576 | number:'1.2-2'}}</td></tr>
-                  <tr><th scope="row">{{text('statisticsTechnicalPackageFiles')}}</th><td>{{doc.statistics.zip_members}}</td></tr>
+                  <tr><th scope="row">{{text('statisticsTechnicalPackageFiles')}}</th><td>{{doc.statistics.package_file_count}}</td></tr>
                 </tbody></table>
               </details>
               <details class="statistics-panel statistics-classification-details" open>
@@ -205,24 +205,6 @@
                   <tr><td>{{row.files}}</td><td>{{row.documents}}</td></tr>
                 }</tbody></table></div>
               </details>
-              <p class="search-version mono">{{text('searchWorkingVersion')}} · {{doc.statistics.binding.operation_id || text('statisticsInitial')}} · {{doc.statistics.binding.metadata_sha256}}</p>
-              <p class="mono">{{text('statisticsSource')}}: {{doc.statistics.binding.source_sha256}}</p>
-              <p>{{text('statisticsScope')}}</p>
-              <table class="summary-table"><tbody>
-                <tr><th scope="row">{{text('payloadFiles')}}</th><td><button class="metadata-search-link" (click)="showStatistics(text('payloadFiles'),doc.statistics.payload_files)">{{doc.statistics.payload_files.length}}</button></td></tr>
-                <tr><th scope="row">{{text('payloadBytes')}}</th><td>{{doc.statistics.payload_bytes | number}}</td></tr>
-                @for(group of statisticsGroups();track group[0]){<tr><th scope="row">{{text(group[0])}}</th><td><button class="metadata-search-link" (click)="showStatistics(text(group[0]),group[1])">{{group[1].length}}</button></td></tr>}
-                <tr><th scope="row">{{text('statisticsPopulated')}}</th><td>{{doc.statistics.populated_scalar_fields}} / {{doc.statistics.scalar_fields}}</td></tr>
-                <tr><th scope="row">{{text('statisticsEmpty')}}</th><td><button class="metadata-search-link" (click)="showStatistics(text('statisticsEmpty'),doc.statistics.empty_scalar_fields)">{{doc.statistics.empty_scalar_fields.length}}</button></td></tr>
-                <tr><th scope="row">{{text('statisticsRequired')}}</th><td><button class="metadata-search-link" (click)="showStatistics(text('statisticsRequired'),doc.statistics.missing_required)">{{doc.statistics.missing_required.length}}</button></td></tr>
-                <tr><th scope="row">{{text('statisticsBroken')}}</th><td><button class="metadata-search-link" (click)="showStatistics(text('statisticsBroken'),doc.statistics.broken_references)">{{doc.statistics.broken_references.length}}</button></td></tr>
-                <tr><th scope="row">{{text('statisticsUnreferenced')}}</th><td><button class="metadata-search-link" (click)="showStatistics(text('statisticsUnreferenced'),doc.statistics.unreferenced_payload)">{{doc.statistics.unreferenced_payload.length}}</button></td></tr>
-              </tbody></table>
-              @if(searchReport();as report){
-                <h4>{{text('statisticsFormats')}}</h4><p class="mono">{{report.run_id}} · {{report.input_sha256}} · {{report.report_sha256}}</p>
-                <table class="summary-table"><tbody>@for(outcome of statisticsOutcomes;track outcome){<tr><th scope="row">{{text('stat_'+outcome)}}</th><td><button class="metadata-search-link" (click)="showFormatStatistics(outcome)">{{report.file_counts?.[outcome] ?? '—'}}</button></td></tr>}</tbody></table>
-                <h4>{{text('searchFinding')}}</h4><table class="summary-table"><tbody>@for(severity of statisticsSeverities;track severity){<tr><th scope="row">{{text('finding_'+severity)}}</th><td><button class="metadata-search-link" (click)="showFindingStatistics(severity)">{{report.finding_counts?.[severity] ?? '—'}}</button></td></tr>}</tbody></table>
-              }@else{<p>{{text('formatUnassessed')}} {{text('statisticsNoAssessment')}}</p>}
             </section>
           }
           @if(editorView()==='validation'){
@@ -374,17 +356,6 @@
       </article>
     </ng-template>
     <footer class="workspace-status"><span>{{text('working')}} · eCH {{doc.profile}} · {{text('pending')}}: {{pendingCount()}}</span><label>{{text('context')}}<input id="metadata-context" [(ngModel)]="reason" [disabled]="busy() || !canEdit()" maxlength="2000"></label><span>{{text('acceptanceClosed')}}</span></footer>
-    <dialog #statisticsDialog class="history-event-dialog statistics-dialog" aria-labelledby="statistics-detail-title">
-      @if(statisticsSelection();as selection){
-        <div class="history-dialog-heading"><h3 id="statistics-detail-title">{{text('statistics')}} · {{selection.title}}</h3><button (click)="statisticsDialog.close()">{{text('closeHistory')}}</button></div>
-        <p class="mono">{{selection.binding.operation_id || text('statisticsInitial')}} · {{selection.binding.metadata_sha256}}</p>
-        @if(selection.report;as report){<p class="mono">{{report.run_id}} · {{report.input_sha256}} · {{report.report_sha256}} · {{report.prepared_id || text('statisticsSource')}}</p>}
-        <table class="notes-table"><thead><tr><th scope="col">{{text('searchObjectName')}}</th><th scope="col">{{text('statisticsDetails')}}</th></tr></thead><tbody>
-          @for(item of statisticsPageItems();track $index){<tr><td>@if(item.node_id){<button class="metadata-search-link" (click)="openStatistic(item)">{{item.title}}</button>}@else{ {{item.title}} }</td><td>{{item.detail}}</td></tr>}@empty{<tr><td colspan="2">{{text('searchNoResults')}}</td></tr>}
-        </tbody></table>
-        <div class="editor-actions"><button (click)="statisticsPage.set(statisticsPage()-1)" [disabled]="statisticsPage()===0">{{text('statisticsPrevious')}}</button><span>{{statisticsPage()*100+ (selection.items.length ? 1 : 0)}}–{{statisticsPage()*100+statisticsPageItems().length}} / {{selection.items.length}}</span><button (click)="statisticsPage.set(statisticsPage()+1)" [disabled]="(statisticsPage()+1)*100>=selection.items.length">{{text('statisticsNext')}}</button></div>
-      }
-    </dialog>
     <dialog #saveReasonDialog class="save-reason-dialog" aria-labelledby="save-reason-title" aria-describedby="save-reason-help">
       <form (ngSubmit)="continueWithReason()">
         <h3 id="save-reason-title">{{text(saveReasonTitle())}}</h3><p id="save-reason-help">{{text('saveReasonHelp')}}</p>

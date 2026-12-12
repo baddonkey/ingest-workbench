@@ -195,8 +195,8 @@ test('structured KOST table links exact files and isolates frozen versions',asyn
     ]}});
   });
   await page.goto('/');
-  await page.getByRole('textbox',{name:'Username or email'}).fill('operator');
-  await page.getByRole('textbox',{name:'Password',exact:true}).fill('operator-local-only');
+  await page.getByRole('textbox',{name:'Username or email'}).fill(process.env['ARCHIVE_BROWSER_USERNAME']||'operator');
+  await page.getByRole('textbox',{name:'Password',exact:true}).fill(process.env['ARCHIVE_BROWSER_PASSWORD']||'operator-local-only');
   await page.getByRole('button',{name:'Sign In',exact:true}).click();
   await expect(page.getByRole('button',{name:'Refresh',exact:true})).toBeEnabled();
   await page.getByRole('textbox',{name:'New transfer title'}).fill('Structured KOST '+randomUUID());
@@ -227,16 +227,7 @@ test('structured KOST table links exact files and isolates frozen versions',asyn
   await panel.getByRole('combobox',{name:'Severity',exact:true}).selectOption('all');
   await editor.locator('.editor-type-tabs').getByRole('button',{name:'Statistics',exact:true}).click();
   const statistics=editor.getByRole('region',{name:'Statistics',exact:true});
-  await expect(statistics.getByText('Format assessment entries for this input',{exact:true})).toBeVisible();
-  await statistics.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Recognized, not validated',exact:true})}).getByRole('button').click();
-  const formatDetails=editor.getByRole('dialog',{name:'Statistics · Recognized, not validated',exact:true});
-  await expect(formatDetails).toContainText('ReadMe.txt');await expect(formatDetails).toContainText(reportDigest);
-  await formatDetails.getByRole('button',{name:'Close',exact:true}).click();
-  await statistics.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Validator error',exact:true})}).getByRole('button').click();
-  const errorDetails=editor.getByRole('dialog',{name:'Statistics · Validator error',exact:true});
-  await expect(errorDetails).toContainText(hostile);
-  expect(await page.evaluate(()=>(window as Window & {reportExecuted?:boolean}).reportExecuted)).toBeUndefined();
-  await errorDetails.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(statistics.getByText('Format assessment entries for this input',{exact:true})).toHaveCount(0);
   await editor.locator('.tool-tabs').getByRole('button',{name:'Search metadata',exact:true}).click();
   const searchTools=editor.locator('.tools-pane'),searchFilters=searchTools.locator('.metadata-search-filters');
   await searchFilters.locator('summary').click();

@@ -1,5 +1,24 @@
 """Read-only statistics over an exact applied metadata version and retained payload."""
 from . import editor_fields as fields
+from .packages import PackageError, xml
+
+
+def package_file_count(files, metadata_path):
+    count = 0
+    for path, data in files.items():
+        if path == metadata_path or path.lower().endswith('.xsd'):
+            continue
+        if path.lower().endswith('.xml'):
+            try:
+                root = xml(data)
+                if root.tag in ('{http://www.loc.gov/premis/v3}premis',
+                                '{info:lc/xmlns/premis-v2}premis',
+                                '{info:lc/xmlns/premis-v1}premis'):
+                    continue
+            except PackageError:
+                pass
+        count += 1
+    return count
 
 
 def project(root, nodes, payload, binding, identities=None):

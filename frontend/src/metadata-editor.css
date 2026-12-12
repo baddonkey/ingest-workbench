@@ -83,9 +83,7 @@
 .validation-workflow .previous-versions{margin:12px 0}
 .validation-workflow .help{margin:8px 0}
 .metadata-workspace .checkpoint{position:static;display:flex;flex-wrap:wrap;align-items:center;width:auto;height:auto;gap:8px;margin:0 0 8px;padding:8px;box-sizing:border-box}
-.preparation-statistics .mono,.statistics-dialog .mono{overflow-wrap:anywhere;white-space:normal}
-.statistics-dialog td{overflow-wrap:anywhere;white-space:pre-wrap}
-.statistics-dialog .editor-actions{align-items:center}
+.preparation-statistics .mono{overflow-wrap:anywhere;white-space:normal}
 .statistics-panel{border:1px solid var(--line-dark);background:var(--paper);margin:8px 0}
 .statistics-panel summary{padding:4px 8px;background:var(--control-gradient);color:var(--link);font-weight:650;cursor:pointer}
 .statistics-timeline{overflow:auto}

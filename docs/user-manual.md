@@ -236,9 +236,8 @@ external archival acceptance.
 
 ### Inspect preparation statistics
 
-Select **Statistics** below the metadata editor. The version line identifies the
-applied operation and metadata SHA-256; the separate source digest identifies
-the unchanged original SIP. Unsaved proposals do not contribute.
+Select **Statistics** below the metadata editor. The panels reflect applied
+metadata; unsaved proposals do not contribute.
 
 - **Time periods** compares the earliest start and latest end for records
   creators, submissions, classification systems, dossiers (including subdossiers)
@@ -254,32 +253,22 @@ the unchanged original SIP. Unsaved proposals do not contribute.
 - **Filing structure** reports classification-position, top-level dossier,
    document and folder counts, plus the deepest classification-position and
    subdossier levels. Depth follows the relevant navigator tree: first-level
-   classification positions and subdossiers are level 1.
+   classification positions and subdossiers are level 1. The document count
+   excludes documents inside a Mappe, including nested Mappen.
 - **Technical details** shows the applied `metadata.xml` size in MB, rounded to
-   two decimal places, and the number of files in the original ZIP package.
+   two decimal places, and a count of files in the original ZIP excluding its
+   `metadata.xml`, XSD files, and XML files with a PREMIS root and namespace.
+   Other XML files, including those that cannot be parsed, remain counted. This
+   is an approximate comparison, not a validated reference-application rule.
 - **Classification system details** and **Dossier details** count positions and
    subdossiers by hierarchy level. **Document details** groups documents by how
-   many files they reference.
-- **Content files** and **Content size (bytes)** describe retained payload bytes.
-  Object-type counts describe canonical metadata objects, including inventory
-  files and directories; a shared file is not counted again for each logical
-  reference. These counts need not equal the payload-file count.
-- Scalar-field indicators show populated and empty schema-exposed fields,
-  unsatisfied field/attribute requirements, broken file references and payload
-  files without a reference. Optional empty values are not validation failures.
-  The indicators do not establish descriptive completeness or archival acceptance
-  and do not replace full schema/receipt checks.
-- Click a count to inspect its objects or field paths. Larger lists have
-  **Previous** and **Next** pages of 100 rows. Selecting an object opens its
-  metadata; a field-linked result also reveals the relevant field.
-- Format-assessment and finding counts appear only for a SIP-Validation report
-  matching this exact original/frozen input. Counts describe report entries,
-  not necessarily unique files. Their drilldowns retain the report run/input/
-  report digests; unmapped paths and package findings remain visible without
-  inventing an object link. An unavailable or different-input report is not
-  treated as zero findings or a successful assessment.
+   many files they reference, excluding documents inside a Mappe. References to
+   PREMIS files are counted for the remaining documents.
+SIP-Validation reports and findings remain available in the **SIP-Validation**
+tool and metadata search; the Statistics panels do not establish archival
+acceptance or replace receipt checks.
 
-![Preparation statistics showing exact metadata and source identities, canonical object counts, field indicators and reference checks](images/preparation-statistics.png)
+![Preparation statistics showing time periods, closure periods, filing structure and the filtered technical file count](images/preparation-statistics.png)
 
 ## Prepare metadata and structure
 

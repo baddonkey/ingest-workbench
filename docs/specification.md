@@ -91,7 +91,7 @@ The embedded Package Turbo-inspired workspace is part of the existing transfer l
 | PH-11 | Permit safe preparation/repair of incomplete or invalid SIPs while preserving exact originals; block progression until required checks pass. 🔴 **Not implemented:** guided repair of invalid or incomplete SIPs. |
 | PH-12 | Bind candidate inputs, validation and generation to exact received or frozen versions. When independent review is configured, bind review and authorization to those versions; later edits require renewed review. |
 | PH-13 | Export version-specific eCH SIP and preservation evidence linked by digest, including METS/PREMIS and authorized preparation history. |
-| PH-14 | Provide version-bound counts, sizes, format assessments, completeness, broken-reference and validation statistics with object drill-down. |
+| PH-14 | Provide version-bound counts, sizes, format assessments, completeness, broken-reference and validation statistics with object drill-down. 🔴 **Not implemented in Statistics:** field-indicator and format/finding drill-downs. |
 | PH-15 | Safe, version-bound previews for supported text, image, PDF and audiovisual formats; generated derivatives never replace originals. |
 | PH-16 | Import external metadata as a retained proposal; compare, resolve identity/reference conflicts and apply only reviewed changes. Reviewed scalar import is available. 🔴 **Not implemented:** structured/repeated field imports and applying reference changes through import. |
 | PH-17 | Save all pending metadata-field proposals across a SIP atomically under one operation/reason, revision and undo step, retaining per-field identities and before/after evidence. Persist each applied operation, support named checkpoints, show pending/in-flight/retained state, deduplicate exact retries and reject stale concurrent writes. |
@@ -128,26 +128,33 @@ preview; stale/invalid proposals fail atomically. Retained batch evidence,
 idempotent retry and undo use the same contract as package-wide metadata Save.
 This does not implement bulk hierarchy or physical-content operations.
 
-Local preparation statistics bind the exact displayed metadata digest/operation,
+Local preparation statistics bind the applied metadata digest/operation,
 source ZIP digest and transfer revision read. Historical API projections use
-the requested operation's metadata, not current-head metadata. Counts cover
+the requested operation's metadata, not current-head metadata. API counts cover
 canonical objects, retained payload files/bytes, populated/empty scalar form
 fields, unmet exposed field/attribute requirements, broken file references and
-unreferenced payload files. The time-period diagram shows the earliest start and
+unreferenced payload files. The technical package-file count uses the original
+ZIP and excludes its `metadata.xml`, XSD files, and XML files whose root is
+PREMIS in a recognized PREMIS namespace. Other XML, including XML that cannot
+be parsed, remains counted; the separate ZIP member total is unchanged. This
+filtered count is not a verified reference-application rule. The time-period diagram shows the earliest start and
 latest end of creator, submission, classification-system, dossier (including
 subdossier) and document periods. Explicit `keine Angabe` bounds are open in the
 corresponding direction. The diagram does not represent gaps and counts periods
 with missing, invalid or reversed bounds separately. The closure-period table
 counts submissions, classification positions and dossiers (including subdossiers)
 by their recorded closure category and period, without inferring absent values.
-Field indicators are not a semantic completeness
-grade or a substitute for trusted XSD/receipt checks. Drilldowns preserve the
-binding and open known objects/fields; lists are paged in groups of 100.
-Format/finding counts require a structured report for the exact assessed artifact
-including original/frozen identity, not merely an equal ZIP digest. They count
-report entries/findings, retain run/input/report identities in drilldowns, and
-do not map unknown paths to unrelated objects. Missing assessments remain
-unassessed rather than zero or passing.
+The filing-structure document total and document-detail file-count distribution
+exclude documents within a Mappe, including nested Mappen. Files referenced by
+other documents include PREMIS references. Canonical object counts remain
+unfiltered and include documents within Mappen.
+Field indicators are not a semantic completeness grade or a substitute for
+trusted XSD/receipt checks. The Statistics UI does not display the API's field
+indicators or provide their drill-downs. SIP-Validation reports remain available
+in the SIP-Validation tool, and finding filters in metadata search require a
+report for the exact assessed artifact, including original/frozen identity, not
+merely an equal ZIP digest. Missing assessments remain unassessed rather than
+zero or passing.
 
 Local external-metadata import accepts UTF-8 CSV/JSON, text-only single-sheet
 XLSX and trusted-profile eCH-0160 XML. Explicit templates define the tabular
