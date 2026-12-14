@@ -2,7 +2,7 @@
 
 Python/FastAPI and Angular reference workflow for eCH-0160 SIP intake, preparation, and one AIP candidate per transfer (one or more SIPs). This is not a production archival acceptance system.
 
-![Ingest Packager showing the classification navigator, expanded dossiers and metadata editor](docs/images/workspace.png)
+![Ingest Packager showing a sample SIP with expanded classification and dossier navigators, the metadata editor and sampling controls](docs/images/workspace.png)
 
 [Read the illustrated user manual](docs/user-manual.md) for a step-by-step tour of receipt, preparation, review and candidate generation.
 

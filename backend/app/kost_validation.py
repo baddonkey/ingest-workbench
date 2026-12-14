@@ -107,6 +107,93 @@ def target(body, sip_id, prepared_id=None):
         'label': 'Frozen '+prepared_id[:8] if prepared_id else 'Received SIP'}
 
 
+def working_target_id(version):
+    return 'working:' + sha(canonical(version))
+
+
+def working_target(body, sip_id):
+    source = target(body, sip_id)
+    state = body.get('working_metadata', {}).get(sip_id)
+    version = {
+        'source_sha256': source['input_sha256'],
+        'operation_id': state['head'] if state else None,
+        'legacy_draft_id': state['legacy_draft_id'] if state else body.get('active_metadata_drafts', {}).get(sip_id),
+    }
+    return {**source, 'target_id': working_target_id(version), 'working': version,
+            'input_sha256': None, 'label': 'Working version'}
+
+
+def working_source(body, sip_id, version):
+    """Resolve a selected saved version, including one that is no longer current."""
+    from .metadata_drafts import find_record
+    from .working_metadata import history, sip_for
+
+    sip = sip_for(body, sip_id)
+    if version['source_sha256'] != sip['sha256']:
+        raise PackageError('Working validation source binding differs')
+    operation_id, draft_id = version['operation_id'], version['legacy_draft_id']
+    if operation_id is not None:
+        records = history(body, sip_id)
+        index = next((i for i, record in enumerate(records) if record['id'] == operation_id), None)
+        if index is None or records[index]['legacy_draft_id'] != draft_id:
+            raise PackageError('Working validation operation binding differs')
+        return sip, records[:index + 1], records[index]['after_metadata_sha256']
+    return sip, [], find_record(body, sip, draft_id)['metadata_sha256'] if draft_id is not None else None
+
+
+def working_input(service, tx, body, sip_id, request_id, version):
+    from . import content_editing as content
+    from .service import put
+
+    selected = working_target(body, sip_id)
+    existing = row(execute(tx, 'SELECT * FROM workflow_kost_runs WHERE id=:id', {'id': request_id}))
+    if existing:
+        run = decode(existing)
+        if (run['tenant'], run['transfer_id'], run['sip_id'], run.get('working')) != (
+                body['tenant'], body['id'], sip_id, version):
+            raise Conflict('Validation request identity has different content')
+        return {**selected, 'target_id': run['target_id'], 'working': version,
+                'input_sha256': run['input_sha256']}
+    if selected['working'] != version:
+        raise Conflict('The working version changed. Reload it before running KOST validation.')
+    if not service.kost_config.enabled:
+        raise Conflict('KOST validation is not configured')
+
+    sip, records, metadata_sha256 = working_source(body, sip_id, version)
+    if metadata_sha256 is None:
+        selected['input_sha256'] = sip['sha256']
+    else:
+        archive = content.prepared(service.blob, sip, records, service.blob(metadata_sha256))
+        selected['input_sha256'] = put(service.data, archive)
+    return selected
+
+
+def validate_input(body, run, blob):
+    """Verify a retained run against its artifact or the recorded working history."""
+    from . import content_editing as content
+
+    version = run.get('working')
+    submitted = blob(run['input_sha256'])
+    if version is None:
+        selected = target(body, run['sip_id'], run['prepared_id'])
+        if any(run[key] != selected[key] for key in ('target_id', 'input_sha256', 'profile')):
+            raise PackageError('KOST validated input binding differs')
+        return
+    sip, records, metadata_sha256 = working_source(body, run['sip_id'], version)
+    if (run['prepared_id'] is not None or run['profile'] != sip['profile']
+            or run['target_id'] != working_target_id(version)):
+        raise PackageError('KOST working input binding differs')
+    if metadata_sha256 is None:
+        if run['input_sha256'] != sip['sha256']:
+            raise PackageError('KOST working input differs from the received SIP')
+        return
+    expected, comment = content.inventory(blob(content.current(records, sip['sha256'])))
+    metadata_entry = next(entry for entry in expected if entry['path'] == sip['metadata_path'])
+    metadata_entry.update(sha256=metadata_sha256, size=len(blob(metadata_sha256)))
+    if content.inventory(submitted) != (expected, comment):
+        raise PackageError('KOST working input differs from the saved version')
+
+
 def retain(tx, body, kind, timestamp):
     raw = canonical(body).decode()
     execute(tx, '''UPDATE workflow_kost_runs SET body=:body,body_sha256=:digest,state=:state,
@@ -118,12 +205,7 @@ def retain(tx, body, kind, timestamp):
         dict(id=str(uuid.uuid4()), run=body['id'], body=detail, digest=sha(detail.encode())))
 
 
-def enqueue(tx, body, sip_id, actor, request_id, config, *, prepared_id=None,
-            expected_sha256=None, acknowledge_uncertain=False, trigger='manual'):
-    selected = target(body, sip_id, prepared_id)
-    if expected_sha256 is not None and selected['input_sha256'] != expected_sha256:
-        raise Conflict('Validation input changed; select the retained artifact again')
-    request_id = str(uuid.UUID(request_id))
+def enqueue(tx, body, sip_id, actor, request_id, config, selected, *, acknowledge_uncertain=False, trigger='manual'):
     binding = dict(tenant=body['tenant'], transfer_id=body['id'], sip_id=sip_id,
         target_id=selected['target_id'])
     digest = sha(canonical({**binding, 'actor': actor, 'input_sha256': selected['input_sha256'],
@@ -162,7 +244,8 @@ def enqueue(tx, body, sip_id, actor, request_id, config, *, prepared_id=None,
 def auto_enqueue(tx, body, sip_id, config, prepared_id=None):
     if config.enabled:
         identity = str(uuid.uuid5(uuid.NAMESPACE_URL, 'kost:'+body['tenant']+':'+body['id']+':'+sip_id+':'+(prepared_id or 'received')))
-        enqueue(tx, body, sip_id, 'automatic', identity, config, prepared_id=prepared_id, trigger='freeze' if prepared_id else 'upload')
+        enqueue(tx, body, sip_id, 'automatic', identity, config, target(body, sip_id, prepared_id),
+                trigger='freeze' if prepared_id else 'upload')
 
 
 def public(body):
@@ -172,28 +255,37 @@ def public(body):
 def inventory(service, ident, tenant, sip_id):
     body = service.get(ident, tenant)
     targets = [target(body, sip_id)] + [target(body, sip_id, item['id']) for item in body.get('prepared_inputs', []) if item['sip_id'] == sip_id]
+    working = working_target(body, sip_id)
+    targets.append(working)
     with service.store.transaction() as tx:
         for selected in targets:
             binding = dict(tenant=tenant, transfer_id=ident, sip_id=sip_id, target_id=selected['target_id'])
             latest = row(execute(tx, '''SELECT * FROM workflow_kost_runs WHERE tenant=:tenant AND transfer_id=:transfer_id
                 AND sip_id=:sip_id AND target_id=:target_id ORDER BY created DESC,id DESC LIMIT 1''', binding))
             selected['latest'] = public(decode(latest)) if latest else None
+    working['target_id'] = 'working'
+    if working['latest']:
+        working['input_sha256'] = working['latest']['input_sha256']
     return {'enabled': service.kost_config.enabled, 'advisory': True, 'targets': targets}
 
 
-def history(service, ident, tenant, sip_id, prepared_id=None, before=None):
+def history(service, ident, tenant, sip_id, prepared_id=None, before=None, *, working=False):
+    if working and prepared_id is not None:
+        raise PackageError('Choose a working version or a frozen snapshot')
     selected = target(service.get(ident, tenant), sip_id, prepared_id)
     values = dict(tenant=tenant, transfer_id=ident, sip_id=sip_id, target_id=selected['target_id'], before=before)
+    scope = " AND target_id LIKE 'working:%'" if working else ' AND target_id=:target_id'
     cursor = ''
     with service.store.transaction() as tx:
         if before:
             previous = scoped(tx, ident, tenant, sip_id, before)
-            if previous['target_id'] != selected['target_id']:
+            matches = previous.get('working') is not None if working else previous['target_id'] == selected['target_id']
+            if not matches:
                 raise KeyError(before)
             values.update(created=previous['created'])
             cursor = ' AND (created<:created OR (created=:created AND id<:before))'
         result = execute(tx, '''SELECT * FROM workflow_kost_runs WHERE tenant=:tenant AND transfer_id=:transfer_id
-            AND sip_id=:sip_id AND target_id=:target_id'''+cursor+' ORDER BY created DESC,id DESC LIMIT 21', values)
+            AND sip_id=:sip_id'''+scope+cursor+' ORDER BY created DESC,id DESC LIMIT 21', values)
         records = []
         while (item := row(result)) is not None:
             records.append(public(decode(item)))
@@ -209,10 +301,21 @@ def scoped(tx, ident, tenant, sip_id, run_id):
 
 
 def start(service, ident, tenant, actor, sip_id, request):
+    request_id = str(uuid.UUID(request['request_id']))
     with service.store.transaction() as tx:
         body = tx.transfer(ident, tenant)
-        return public(enqueue(tx, body, sip_id, actor, request['request_id'], service.kost_config,
-            prepared_id=request.get('prepared_id'), expected_sha256=request['input_sha256'],
+        version, prepared_id, expected_sha256 = request.get('working'), request.get('prepared_id'), request.get('input_sha256')
+        if version is not None:
+            if prepared_id is not None or expected_sha256 is not None:
+                raise PackageError('Choose a working version or an immutable SIP')
+            selected = working_input(service, tx, body, sip_id, request_id, version)
+        else:
+            if expected_sha256 is None:
+                raise PackageError('The selected SIP checksum is required')
+            selected = target(body, sip_id, prepared_id)
+            if selected['input_sha256'] != expected_sha256:
+                raise Conflict('Validation input changed; select the retained artifact again')
+        return public(enqueue(tx, body, sip_id, actor, request_id, service.kost_config, selected,
             acknowledge_uncertain=request.get('acknowledge_uncertain', False)))
 
 
@@ -272,6 +375,8 @@ def step(service, client):
             submitting = body['state'] == 'SUBMITTING'
             if submitting:
                 selected = target(service.get(body['transfer_id'], body['tenant']), body['sip_id'], body['prepared_id'])
+                if body.get('working') and selected['input_sha256'] != body['working']['source_sha256']:
+                    raise PackageError('Working validation source binding differs')
                 body['filename'] = selected['filename']
                 if not body['filename']:
                     body.update(state='COMPLETE', result='error', report_status='unavailable', finished=timestamp,

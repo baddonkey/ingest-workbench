@@ -92,6 +92,8 @@ def findings(service, ident, tenant, sip_id, run_id):
         'reported_result': run['result'], 'filename': run.get('filename'),
         'checked_at': run.get('finished') or run.get('started') or run['created'],
         'report_path': '/api/transfers/'+ident+'/sips/'+sip_id+'/kost-validations/runs/'+run_id+'/report'}
+    if run.get('working'):
+        binding['working'] = run['working']
     if not run['report_sha256']:
         return {**binding, 'available': False, 'reason': 'XML report is '+run['report_status']+'.'}
     data = service.blob(run['report_sha256'])

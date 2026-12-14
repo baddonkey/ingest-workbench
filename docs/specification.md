@@ -51,17 +51,18 @@ The Transfers overview queries tenant-scoped pages through `GET /api/transfer-pa
 5. Independent review defaults to off (`AIP_REQUIRE_INDEPENDENT_REVIEW=false`). When enabled, a different authorized subject must review exact inputs, plan, context and documentation digests and explicitly authorize the candidate.
 6. With review off, an operator builds the candidate directly from the saved plan. A retained operator authorization explicitly records `review_required=false`; it does not fabricate a review or imply institutional approval. With review on, build requires the existing independent review and authorization. Candidate creation is not archival acceptance.
 
-The packager's inline **Validation** view presents working-state prerequisites,
-**Freeze & validate**, the latest frozen input's identity and internal checks,
-and its advisory external-validation status. It does not open a versions drawer.
+The packager's **SIP Snapshot** view presents working-state prerequisites,
+**Freeze & validate**, frozen input identities and checks, and their advisory
+external-validation status. The adjacent **Validation** view selects the
+received SIP or a frozen input and provides the run action for that artifact.
 An initial unchanged input is frozen by automatically recording a named
 checkpoint through the existing attributable-command API, followed by the
 idempotent freeze API. These are separate retained operations: a failed freeze
 can leave the checkpoint, but never a successful snapshot card without a retained
 snapshot. The reason is collected beside the action. Named manual checkpoints
-remain in edit history. External findings are inspected in the existing
-SIP-Validation panel with the exact frozen artifact selected. Missing or failed
-external results are not passes and remain advisory rather than a new gate.
+remain in edit history. A successful freeze selects the retained input in
+**Validation**. The lower **Validation help** panel follows that selection and
+shows advisory external findings for the exact artifact.
 The current snapshot can be passed explicitly into **Create AIP candidate**;
 the candidate inputs must still be saved, and independently reviewed and
 authorized only when configured. Subsequent
@@ -150,8 +151,8 @@ other documents include PREMIS references. Canonical object counts remain
 unfiltered and include documents within Mappen.
 Field indicators are not a semantic completeness grade or a substitute for
 trusted XSD/receipt checks. The Statistics UI does not display the API's field
-indicators or provide their drill-downs. SIP-Validation reports remain available
-in the SIP-Validation tool, and finding filters in metadata search require a
+indicators or provide their drill-downs. **Validation help** displays SIP
+validation reports, and finding filters in metadata search require a
 report for the exact assessed artifact, including original/frozen identity, not
 merely an equal ZIP digest. Missing assessments remain unassessed rather than
 zero or passing.
@@ -331,17 +332,17 @@ Application snapshot/restore requires stopped workers, explicit quiescence, a ne
 
 ### Advisory KOST SIP validation
 
-KOST-Val is a separately operated HTTP service, not a CLI subprocess inside the workbench. When enabled, successful receipt uploads and newly frozen prepared inputs atomically queue background validation. Existing inputs remain unassessed until an operator requests a run. Mutable working metadata and derived exports are not submitted. Each run binds tenant, transfer, SIP, optional frozen-input identity, profile and exact ZIP SHA-256; results never carry over to another artifact or later edits.
+KOST-Val is a separately operated HTTP service. When enabled, successful receipt uploads and newly frozen prepared inputs atomically queue background validation. Operators can also request validation for the saved working version. The workbench retains that version’s exact ZIP bytes for the run, bound to its saved preparation operation or legacy draft, when present. Each run binds the tenant, transfer, SIP, selected version, profile and ZIP SHA-256. The latest result for the working version follows its saved state.
 
-The original multipart upload filename is retained on the SIP and in its receipt event, and sent unchanged to KOST on every first run and re-run. Frozen inputs use that same source filename. Preserve its spelling, case and extension; do not generate a name from internal ZIP paths or run identifiers, and do not rewrite a nonconforming name into a conforming one. Path/control characters are rejected rather than silently sanitized. Older uploads that predate filename retention remain readable, but new KOST submissions stop with a service error explaining that the original filename is unavailable; upload those bytes into a new transfer with the original filename. Previously retained validation reports remain historical evidence and are not rewritten.
+The original multipart upload filename is retained on the SIP and in its receipt event, and sent unchanged to KOST on every first run and re-run. Working versions and frozen inputs use the same source filename. Preserve its spelling, case and extension; do not generate a name from internal ZIP paths or run identifiers, and do not rewrite a nonconforming name into a conforming one. Path/control characters are rejected rather than silently sanitized. Older uploads that predate filename retention remain readable, but new KOST submissions stop with a service error explaining that the original filename is unavailable; upload those bytes into a new transfer with the original filename. Previously retained validation reports remain historical evidence and are not rewritten.
 
-Ingest Packager exposes KOST status in both preparation and original-inspection modes. Operators can select a received or frozen input, inspect module/message findings, download retained XML, and re-run validation. Readers can inspect results and reports. The panel polls lightweight local endpoints, preserving unsaved metadata, focus and transfer revisions. Frozen-version actions select that version's result. Queued/submitting/running, valid, invalid, service error and submission uncertainty remain distinct. All KOST results are advisory: receipt checks, any configured independent review, candidate readiness, institutional approval and archival acceptance are unchanged.
+Ingest Packager exposes KOST status in both preparation and original-inspection modes. Operators can select the received SIP, saved working version or a frozen snapshot, inspect findings, download retained XML and rerun validation. Readers can inspect results and reports. The panel polls lightweight local endpoints and preserves unsaved metadata, focus and transfer revisions. The run selector labels results from earlier working versions. KOST results support review. Receipt checks, independent review, candidate readiness, institutional approval and archival acceptance follow their own gates.
 
 The authenticated SIP-scoped `kost-validations` API supplies artifact summaries, operator POST submission, paginated `runs`, per-run status, and retained `runs/{id}/report` attachments. It never exposes service credentials or redirects report downloads to the external service. XML and response sizes are bounded; findings are escaped text. Reports and raw job responses are content-addressed locally; journal records and transition events are retained in the workflow database and included in application recovery. Aggregate-only import/export refuses datasets with KOST history; use full recovery capsules instead. Restore expires leases and holds interrupted uploads as uncertain without contacting KOST.
 
 `runs/{id}/findings` provides a versioned, read-only projection of retained KOST XML and the run's exact ZIP inventory, including historical reports without re-running validation. The package-wide table separates package and file assessments, supports outcome/severity/text filters, and preserves valid, invalid, recognized-but-not-validated and not-assessed outcomes. Warning markers qualify their preceding finding; informational ffprobe messages are not failures. Missing-resource and unknown-runtime diagnostics are identified separately as validator errors while the original KOST verdict remains visible. Raw XML remains downloadable if parsing fails; malformed reports never become passes. XML entities, DTDs and network resolution are disabled/refused, with bounded report/entry/finding sizes.
 
-Host Windows/Unix report paths are mapped only to a unique, full case-sensitive ZIP-member suffix. Traversal, ambiguous paths and unmatched names remain unmapped; filenames alone are not substituted for member identity. Table links open the corresponding source file and its contextual findings when the report belongs to that source version and no edits are pending. Pending edits remain intact, with report details kept in the validation panel instead. Both original inspection and metadata file forms show the selected run's per-file findings. ZIP hash and frozen-input identity must match; a result is not applied to another artifact or a later unfrozen working version. The report's own file counts and summary remain distinct from recognition-versus-validation counts computed by the projection. These views do not change institutional approval or acceptance gates.
+Host Windows/Unix report paths are mapped only to a unique, full case-sensitive ZIP-member suffix. Traversal, ambiguous paths and unmatched names remain unmapped; filenames alone are not substituted for member identity. Table links open the corresponding source file and its contextual findings when the report belongs to that source version and no edits are pending. Pending edits remain intact, with report details kept in the validation panel instead. Both original inspection and metadata file forms show the selected run's per-file findings. Findings are tied to the run's ZIP hash and its received SIP, frozen snapshot or saved working version. The report's own file counts and summary remain distinct from recognition-versus-validation counts computed by the projection. These views do not change institutional approval or acceptance gates.
 
 The worker submits multipart `sip` with configured language and XML logging, persists the returned external UUID, polls known jobs, and retries safe status/report reads with bounded backoff. Connection failures before upload stay queued. An upload timeout, invalid acknowledgement or interrupted submission can leave a remote job without a locally known ID: this becomes `SUBMISSION_UNKNOWN`, never an automatic POST retry. An operator must explicitly confirm superseding it; a duplicate remote job may exist. Report retrieval failure does not erase the validation outcome. The current service contract lacks submission idempotency, uploaded-content digest attestation, and full engine/configuration provenance; unknown provenance is not fabricated and this integration is not production format-validation qualification.
 

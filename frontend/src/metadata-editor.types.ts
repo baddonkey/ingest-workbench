@@ -15,8 +15,30 @@ export interface MetadataImportDecision {row_id:string;action:'apply'|'exclude';
 export interface MetadataImportApplication {import_id:string;decisions:MetadataImportDecision[];edits:MetadataFieldChange[]}
 export interface ContentChange {action:'rename'|'replace';node_id:string;before_path:string;after_path:string;before_sha256:string;after_sha256:string;before_size:number;after_size:number;upload_filename:string|null;before_archive_sha256:string;after_archive_sha256:string}
 export interface MetadataOperation {id:string;kind:string;actor:string;created:string;reason:string;before_metadata_sha256:string;after_metadata_sha256:string;evidence_sha256:string;changes:{content?:ContentChange;tag?:string;node_id?:string;before?:MetadataRow[];after?:MetadataRow[];edits?:MetadataFieldChange[];sample?:MetadataSample;sample_review?:MetadataSampleReview;metadata_import_proposal?:MetadataImportProposal;metadata_import?:MetadataImportApplication;name?:string;related_operation_id?:string;note_id?:string;note_before?:PreparationNote|null;note_after?:PreparationNote|null;parent_id?:string;child_kind?:string;before_order?:string[];after_order?:string[];objects?:{id:string;source_id:string;title:string}[]}}
-export interface PreparedInput {id:string;sha256:string;evidence_sha256:string;operation_id:string;predecessor_id:string|null;metadata_sha256:string;preparation_sha256:string;actor:string;created:string;reason:string}
+export interface PreparedInput {id:string;sha256:string;evidence_sha256:string;operation_id:string;predecessor_id:string|null;metadata_sha256:string;preparation_sha256:string;actor:string;created:string;reason:string;internal_status:string}
 export interface PreparedSelection {sip_id:string;prepared_id:string}
+export interface SipValidationFinding {
+  code:string;
+  object:string;
+  node_id:string|null;
+  value:string;
+  reference:string;
+}
+export interface SipValidationCheck {
+  check:string;
+  bar:boolean;
+  assessed:boolean;
+  errors:number;
+  findings:SipValidationFinding[];
+}
+export interface SipValidationReport {
+  sip_id:string;
+  prepared_id:string|null;
+  input_sha256:string;
+  metadata_sha256:string;
+  working?:{source_sha256:string;operation_id:string|null};
+  checks:SipValidationCheck[];
+}
 export interface MetadataSample {revision:number;metadata_sha256:string;input_operation_id:string|null;algorithm:string;mode:'absolute'|'percent';size:number;seed:string;name_filter:string;reference_filter:string;population_count:number;population_sha256:string;items:{node_id:string;reference:string;name:string}[]}
 export interface MetadataSampleItemReview {node_id:string;outcome:'checked'|'issue';comment:string}
 export interface MetadataSampleReview {sample_id:string;metadata_sha256:string;input_operation_id:string|null;population_sha256:string;reviews:MetadataSampleItemReview[]}

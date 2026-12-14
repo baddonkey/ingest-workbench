@@ -1,36 +1,50 @@
-<section class="kost-validation" aria-label="SIP-Validation">
-  <details #panel [open]="expanded()" (toggle)="expanded.set(panel.open)">
-    <summary><img src="/package-turbo/shield-check.svg" width="16" height="16" alt=""><strong>SIP-Validation</strong><span class="kost-status" role="status" [class.running]="active(viewingRun() || selected()?.latest)" [class.invalid]="(viewingRun() || selected()?.latest)?.result==='invalid'" [class.failed]="(viewingRun() || selected()?.latest)?.result==='error'">{{inventory() ? status(viewingRun() || selected()?.latest) : 'Loading'}}</span><span class="scope">{{targetLabel(selected())}}</span>@if(report()?.validator_error){<span class="engine-error">Validator error present</span>}@if(viewingRun()){<span class="scope">Historical run</span>}<span class="scope">Advisory</span></summary>
-    @if(inventory();as doc){
-      <div class="kost-toolbar">
-        <label>Validated artifact<select [ngModel]="chosen()" (ngModelChange)="choose($event)" [disabled]="working()">@for(target of doc.targets;track target.target_id){<option [value]="target.target_id">{{targetLabel(target)}}</option>}</select></label>
-        @if(canRun()){<button type="button" (click)="run()" [disabled]="!doc.enabled || working() || active(selected()?.latest) || !selected()"><img src="/package-turbo/scan-search.svg" width="16" height="16" alt="">{{working() ? 'Queueing' : selected()?.latest ? 'Re-run SIP validation' : 'Run SIP validation'}}</button>}
-        <button type="button" class="icon-button" (click)="refresh()" aria-label="Refresh SIP Validator status" title="Refresh SIP Validator status"><img src="/package-turbo/scan-search.svg" width="16" height="16" alt=""></button>
-      </div>
-      @if(!doc.enabled){<p class="notice">SIP Validator service is not configured.</p>}
-      @if(selected();as target){
-        @if(selectedSnapshot();as snapshot){<p class="selected-snapshot"><strong>{{targetLabel(target)}}</strong> · {{snapshot.created | date:'medium'}}<br>{{snapshot.reason}}</p>}
-        <p class="digest">{{targetLabel(target)}} SHA-256: {{target.input_sha256}}</p>
-        @if(target.latest;as run){
-          <div class="run-facts"><span>{{status(run)}}</span><span>Requested {{run.created*1000 | date:'medium'}}</span>@if(run.finished){<span>Result {{run.finished*1000 | date:'medium'}}</span>}</div>
-          @if(run.message){<p>{{run.message}}</p>}
+<section class="kost-validation" [attr.aria-label]="text('validationHelp')">
+  @let run = currentRun();
+  @let previousWorking = isPreviousWorkingVersion(viewingRun());
+  <header class="kost-header">
+    <div class="kost-title">
+      <img src="/package-turbo/shield-check.svg" width="16" height="16" alt=""><strong>{{text('validationHelp')}}</strong>
+    </div>
+    <div class="kost-header-actions">
+      @if(!runSelectorActive() || !overview().checks){
+        @let sha256 = artifactSha256();
+        <span class="scope" [attr.title]="sha256 && !previousWorking ? 'SHA-256 · '+sha256 : null">{{targetLabel()}}</span>
+        <span class="kost-status" role="status" [class.running]="active(run)" [class.invalid]="run?.result==='invalid'" [class.failed]="run?.result==='error'">{{inventory() ? status(run) : text(error() ? 'validatorUnavailable' : 'validatorLoading')}}</span>
+      }
+      @if(previousWorking || viewingRun() && !runSelectorActive()){
+        <span class="scope" [attr.title]="previousWorking && run ? 'SHA-256 · '+run.input_sha256 : null">@if(previousWorking){KOST · }{{text(previousWorking ? 'validationPreviousWorkingVersion' : 'validationHistoricalRun')}}</span>
+      }
+      @if(run?.report_sha256){<button class="report-download" type="button" (click)="download(run!)" [disabled]="downloading()"><img src="/package-turbo/download.svg" width="16" height="16" alt="">Download XML report</button>}
+    </div>
+  </header>
+  @if(selectedSnapshot();as snapshot){<p class="selected-snapshot">{{snapshot.created | date:'medium'}} · {{snapshot.reason}}</p>}
+  <ng-content/>
+  <section class="structured-results" [attr.aria-label]="text('validationKostFindings')">
+    <div class="findings-heading">
+      <button class="findings-toggle" type="button" aria-controls="kost-findings-panel"
+        [attr.aria-expanded]="kostFindingsExpanded()" (click)="kostFindingsExpanded.set(!kostFindingsExpanded())">
+        <span aria-hidden="true">{{kostFindingsExpanded() ? '▾' : '▸'}}</span>{{text('validationKostFindings')}}
+      </button>
+    </div>
+    <div id="kost-findings-panel" [hidden]="!kostFindingsExpanded()">
+      @if(!runSelectorActive() && inventory()?.enabled===false){<p class="notice">SIP Validator service is not configured.</p>}
+      @if(inventory()){
+        @if(currentRun();as run){
+          @if(!run.report_sha256 && run.result && !runSelectorActive()){<small>XML report: {{run.report_status}}</small>}
           @if(run.last_error){<p class="notice">{{run.last_error}} @if(active(run)){Retrying in background.}</p>}
           @if(run.state==='SUBMISSION_UNKNOWN'){<p class="notice">A remote job may exist. Re-running requires confirmation and may create a duplicate.</p>}
-          @if(!report()?.available){<ul class="kost-findings">@for(finding of run.errors;track $index){<li><strong>{{finding.module}}</strong><span>{{finding.message}}</span></li>}</ul>}
-          @if(run.report_sha256){<button type="button" (click)="download(run)" [disabled]="downloading()"><img src="/package-turbo/download.svg" width="16" height="16" alt="">Download XML report</button>}
-          @else if(run.result){<small>XML report: {{run.report_status}}</small>}
+          @if(!report()?.available){
+            @if(run.message){<p>{{run.message}}</p>}
+            @if(run.errors.length){<ul class="kost-findings">@for(finding of run.errors;track $index){<li><strong>{{finding.module}}</strong><span>{{finding.message}}</span></li>}</ul>}
+          }
         }
-      }
-      @if(reportBusy()){<p role="status">Reading retained XML findings</p>}
-      @if(reportError()){<p role="alert" class="notice">{{reportError()}}</p>}
-      @if(report();as result){
-        <section class="structured-results" aria-label="Structured validation results">
-          <div class="run-facts"><strong>KOST reported: {{result.reported_result}}</strong><span>Report run {{result.run_id}}</span>@if(result.checked_at){<span>Checked {{result.checked_at*1000 | date:'medium'}}</span>}@if(viewingRun()){<button type="button" (click)="choose(chosen())">Latest run</button>}</div>
-          @if(!result.available){<p class="notice">{{result.reason}}</p>}
-          @else{
-            @if(result.validator_error){<p class="notice">Validator error present. The reported verdict does not establish that all checks completed reliably.</p>}
-            <div class="report-counts" aria-label="File assessment counts"><span>Valid <b>{{result.file_counts?.valid || 0}}</b></span><span>Invalid <b>{{result.file_counts?.invalid || 0}}</b></span><span>Recognized <b>{{result.file_counts?.recognized || 0}}</b></span><span>Not assessed <b>{{result.file_counts?.not_assessed || 0}}</b></span></div>
-            @if(result.summary){<details><summary>SIP Validator Summary</summary><p>{{result.summary}}</p></details>}
+        @if(!runSelectorActive()){
+          @if(reportBusy()){<p role="status">Reading retained XML findings</p>}
+          @if(reportError()){<p role="alert" class="notice">{{reportError()}}</p>}
+        }
+        @if(report();as result){
+          @if(result.available){
+            @if(result.validator_error){<p class="notice"><strong>Validator error present</strong>. Some checks may be incomplete.</p>}
             <div class="report-filters">
               <label>Outcome<select [value]="outcomeFilter()" (change)="outcomeFilter.set($any($event.target).value);entryLimit.set(100)"><option value="all">All outcomes</option><option value="invalid">Invalid</option><option value="valid">Valid</option><option value="recognized">Recognized</option><option value="not_assessed">Not assessed</option></select></label>
               <label>Severity<select [value]="severityFilter()" (change)="severityFilter.set($any($event.target).value);entryLimit.set(100)"><option value="all">All severities</option><option value="error">Errors</option><option value="warning">Warnings</option><option value="info">Information</option><option value="validator_error">Validator errors</option></select></label>
@@ -47,17 +61,12 @@
             </div>
             @if(filteredEntries().length>entryLimit()){<button type="button" (click)="entryLimit.set(entryLimit()+100)">More assessments</button>}
             <archive-kost-file-findings [report]="result" [path]="focusedPath()" [inputSha256]="result.input_sha256" [preparedId]="result.prepared_id"/>
+          }@else if(!runSelectorActive()){
+            <p class="notice">{{result.reason}}</p>
           }
-        </section>
+        }
       }
-      <details class="kost-history" (toggle)="historyOpen.set(history.open);history.open && loadHistory()" #history>
-        <summary>Previous runs and reports</summary>
-        @for(run of runs();track run.id){<article><div class="run-facts"><strong>{{status(run)}}</strong><span>{{run.created*1000 | date:'medium'}}</span><span>{{run.trigger}} / {{run.actor}}</span></div><small>{{run.id}}</small>@if(run.message){<p>{{run.message}}</p>}@if(run.errors.length){<ul class="kost-findings">@for(finding of run.errors;track $index){<li><strong>{{finding.module}}</strong><span>{{finding.message}}</span></li>}</ul>}@if(run.report_sha256){<button type="button" (click)="inspectRun(run)"><img src="/package-turbo/shield-check.svg" width="16" height="16" alt="">Inspect report findings</button><button type="button" (click)="download(run)" [disabled]="downloading()"><img src="/package-turbo/download.svg" width="16" height="16" alt="">Download XML report</button>}</article>}
-        @if(!historyBusy() && !runs().length){<p>No retained runs.</p>}
-        @if(historyBusy()){<p role="status">Loading run history</p>}
-        @if(next()){<button type="button" (click)="loadHistory(true)" [disabled]="historyBusy()">Older runs</button>}
-      </details>
-    }
-  </details>
-  @if(error()){<p role="alert" class="notice">{{error()}}</p>}
+    </div>
+  </section>
+  @if(error();as message){@if(!runSelectorActive() || overview().message!==message){<p role="alert" class="notice">{{message}}</p>}}
 </section>

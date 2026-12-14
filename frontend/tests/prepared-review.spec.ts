@@ -35,7 +35,7 @@ test('select frozen metadata for arrangement, independently review exact bytes a
   await editor.getByRole('textbox',{name:'Editing context / reason',exact:true}).fill('Describe the exact metadata selected for independent preparation review.');
   await editor.locator('[data-field-tag="titel"]').getByRole('textbox',{name:'Title',exact:true}).fill('Selected dossier for frozen review');
   await editor.locator('.reference-toolbar').getByRole('button',{name:'Save',exact:true}).click();
-  await editor.locator('.editor-type-tabs').getByRole('button',{name:'Validation',exact:true}).click();
+  await editor.locator('.editor-type-tabs').getByRole('button',{name:'SIP Snapshot',exact:true}).click();
   await editor.getByRole('button',{name:'Freeze & validate',exact:true}).click();
   await expect(editor.locator('.prepared-version')).toHaveCount(1);
   const prepared=(await get(base)).prepared_inputs[0];

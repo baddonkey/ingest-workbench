@@ -82,7 +82,7 @@ Select **Open Ingest Packager** on a SIP card.
 | **Dossiers** | Browse dossier descendants and referenced files, with reference, date and medium columns. |
 | **Package content** | Browse the physical package and its folder/file hierarchy. |
 | Upper-right editor | View the currently selected object's fields; **Secondary fields** reveals more available fields. Select another object in the navigator to switch; there are no open-object tabs to manage. |
-| Lower-right tools | Open SIP-Validation, sampling, notes, changes, metadata search or edit history. Object creation and reordering controls open through the navigator actions. |
+| Lower-right tools | Open Validation help, sampling, notes, changes, metadata search or edit history. Object creation and reordering controls open through the navigator actions. |
 | Bottom status bar | See pending proposals and enter the **Editing context / reason** used for attributable actions. |
 
 The **Overview** header shows the **Package type** and summarizes the record
@@ -152,7 +152,7 @@ period on the object; unknown dates are not treated as matches. **Reset filters*
 clears these restrictions without clearing the text query. The version line
 identifies the applied working head and metadata digest (full identifiers appear
 in its tooltip); unsaved proposals and historical versions are not searched.
-Finding severity filters are available only when the selected SIP-Validation
+Finding severity filters are available only when the selected validation
 report matches this exact input, including its original/frozen artifact identity.
 A report from another artifact is not substituted even when the ZIP digests match.
 
@@ -264,9 +264,9 @@ metadata; unsaved proposals do not contribute.
    subdossiers by hierarchy level. **Document details** groups documents by how
    many files they reference, excluding documents inside a Mappe. References to
    PREMIS files are counted for the remaining documents.
-SIP-Validation reports and findings remain available in the **SIP-Validation**
-tool and metadata search; the Statistics panels do not establish archival
-acceptance or replace receipt checks.
+Inspect SIP validation reports in **Validation help** and use metadata search
+to find objects by their findings. Receipt checks and archival acceptance have
+their own workflows.
 
 ![Preparation statistics showing time periods, closure periods, filing structure and the filtered technical file count](images/preparation-statistics.png)
 
@@ -416,30 +416,56 @@ for current limits.
 
 ## Inspect validation results
 
-Open **SIP-Validation** in the packager to inspect advisory external
-validation for the received SIP or a frozen input. The external service is
-optional and separately operated; **SIP Validator service is not configured**
-means it has not been enabled, not that the SIP passed.
-This integration relies on the companion
+Open **Validation** in the upper editor and choose a version from **Validated
+artifact**. **Validation help** (**Validierungshilfe** in German) shows the
+selected version’s internal findings and KOST report together in the lower
+pane. Select **Internal findings** or **KOST findings** to expand or collapse
+its section. Choose **Internal**, **KOST**, or **Both** under **Checks to run**, then
+click **Run checks**. With **Working version**
+selected, KOST checks the saved work directly. The workbench retains the SIP
+bytes for that run. Use **Refresh SIP Validator status** to check for updates
+to an existing KOST run.
+The optional external validator provides advisory results for the exact SIP
+bytes it assessed. Each new snapshot has its own validation status.
+**SIP Validator service is not configured** means the SIP is unassessed by
+the external service. The integration uses the separately operated
 [sip-validator service](https://github.com/baddonkey/sip-validator).
 
-Choose the **Validated artifact**, inspect the status and use **Run SIP
-validation** or **Re-run SIP validation** when enabled and authorized.
-Existing submissions may be unassessed. A result belongs to the exact selected
-bytes and is not transferred to a later working version.
+A snapshot has the same label wherever it appears, for example
+**Snapshot 2 · f06e77de**. The number follows creation order and the suffix
+comes from its retained ID. **Validation help** also shows its creation time
+and reason. In **SIP Snapshot**, use **Inspect this version’s results** to
+select that artifact and display its findings. **Shown in Validation help**
+marks the selected card while the lower panel is open. Switching tabs
+preserves the artifact selection.
 
-Frozen inputs share the same visible label in **Validation** and
-**SIP-Validation**, for example **Snapshot 2 · f06e77de**. The number follows
-the snapshot creation order; the suffix is the start of its retained ID.
-The SIP-Validation panel also repeats the snapshot reason and creation time.
-**Shown in SIP-Validation** marks the matching snapshot card; other cards warn
-when a different artifact is selected. Use **Inspect this version's results**
-to align the panels. Switching lower tool tabs preserves the artifact choice,
-including an explicit choice of **Received SIP**.
+**Validation overview** (**Validierungsübersicht** in German) groups the selected
+artifact’s checks below the selector. The **Source** column identifies the
+workbench’s internal checks and the external KOST checks. After saving metadata
+changes, **Working version** shows the internal checks for the applied SIP.
+The **BAR SIP 4.2**
+label identifies rules specific to that reference. Click a nonzero internal
+count to filter the internal findings to that check. Use **All findings** in
+**Validation help** to clear the filter. Checksum results use
+the verification recorded at receipt or freeze. **Folder name length** shows
+**Not assessed** because the Release 2022 manual specifies a full-path limit.
+
+Each KOST check shows totals for invalid results, errors, warnings, and validator
+errors. Choose an earlier **Validation run** beside **Validated artifact** to see
+its summary and findings. **Latest run** shows when the most recent run for the
+selected SIP or saved working version was requested. Earlier working versions are
+labeled in the list. Use **Load older runs** when the list has more results.
+
+The validation figures show an example KOST report for the saved sample SIP.
+
+![Validation overview for a saved working SIP with a timestamped KOST run, check totals by source and Validation help below](images/validation-overview.png)
 
 When a report is available, filter the package/file table by outcome, severity
-or text, expand findings and select a mapped file where available. Download
-the retained XML or inspect **Previous runs and reports** for history.
+or text, expand findings and select a mapped file where available. Download the
+selected run’s retained XML from the **Validation help** header.
+
+![Validation help with Internal findings collapsed and KOST findings open, showing report filters and the XML download](images/validation-help.png)
+
 Recognized, not assessed, invalid, service error and validator error are not
 passes. An uncertain submission may already have created a remote job: a
 confirmed re-run can create a duplicate. Consult the
@@ -448,9 +474,8 @@ before configuring or troubleshooting the integration.
 
 ## Freeze, validate and select a prepared version
 
-Open the packager's **Validation** tab. It stays in the editor rather than
-opening an overlay. The workflow is **Working state → Freeze & validate →
-Inspect results → AIP candidate**.
+Open **SIP Snapshot** beside **Validation** in the upper editor. The
+**Freeze & validate** shortcut in **Validation** opens the snapshot form.
 
 1. Save or discard pending proposals. The view explains what prevents freezing
    and offers those actions beside the working-state status.
@@ -463,15 +488,16 @@ Inspect results → AIP candidate**.
    checks, and retains preparation evidence. A failed operation displays an
    error instead of a completed version. Expand **Version identity and SHA-256**
    to inspect its exact identity.
-4. Inspect the external status. When configured, SIP-Validation is queued for
-   the frozen version automatically. **Inspect this version's results** selects
-   that exact artifact in the existing lower SIP-Validation panel. External
-   results remain advisory; queued, unavailable, uncertain or missing results
-   are not passes and do not automatically block arrangement.
+4. Inspect the validation status. A successful freeze selects the new snapshot
+   in **Validation** and opens **Validation help** below. When configured, the
+   external validator automatically queues a run for the frozen version. The
+   external results are advisory for arrangement.
 5. When satisfied, select **Use this version for AIP candidate**. Candidate creation
    opens with that exact version selected; this does not save the inputs or
    authorize a candidate. Use **Download prepared SIP** and **Download
    METS/PREMIS evidence** as needed.
+
+![SIP Snapshot showing the selected snapshot, its version identity and its matching findings in Validation help](images/frozen-version.png)
 
 Further editing remains possible. Pending proposals or a later applied edit
 make the old results inapplicable to the current working state. After saving
@@ -491,7 +517,7 @@ Freezing and its checks do not authorize a candidate or imply archival acceptanc
 
 1. Receive all SIPs intended for this candidate in the **same transfer**, before
    saving candidate inputs. For a separate candidate, create another transfer.
-2. Prepare each SIP as needed. Save any edits, then use **Validation →
+2. Prepare each SIP as needed. Save any edits, then use **SIP Snapshot →
    Freeze & validate** with a **Snapshot reason**. Inspect the results. An
    unchanged SIP may use its submitted original; preparation history requires
    a current frozen version.

@@ -1,0 +1,20 @@
+.findings-heading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:26px}
+.findings-heading .findings-toggle{
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:6px;
+  min-height:26px;
+  padding:2px 0;
+  border:0;
+  border-radius:2px;
+  background:transparent;
+  color:inherit;
+  font-family:inherit;
+  font-size:12px;
+  font-weight:700;
+  line-height:1.35;
+  text-align:start;
+}
+.findings-heading .findings-toggle:hover:not(:disabled){background:var(--tab-active,#edf3ef);filter:none}
+.findings-toggle>span{flex:none;inline-size:.75em;text-align:center}

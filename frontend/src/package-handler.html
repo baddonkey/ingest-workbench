@@ -34,7 +34,7 @@
           @if(item.node.unit_id){<p class="context-note">Candidate unit: {{item.node.unit_id}}. Its descendants stay together in the AIP candidate.</p>}
           @if(item.file;as file){
             <dl class="file-facts"><dt>Submitted path</dt><dd class="mono">{{file.path}}</dd><dt>Size</dt><dd>{{file.size | number}} bytes</dd><dt>SHA-256</dt><dd class="mono">{{file.sha256}}</dd></dl>
-            <archive-kost-file-findings [report]="kostReport()" [path]="file.path" [inputSha256]="doc.input_sha256"/>
+            <archive-kost-file-findings [report]="kostReport()?.working ? null : kostReport()" [path]="file.path" [inputSha256]="doc.input_sha256"/>
             <button class="secondary" (click)="download('file')" [disabled]="downloading()">Download original member</button>
             <button class="secondary" (click)="openMemberPreview(file)">Preview original content</button>
             <h4>Text preview</h4>

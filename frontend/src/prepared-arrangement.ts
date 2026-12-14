@@ -53,7 +53,7 @@ export class PreparedArrangement implements OnChanges,OnDestroy {
         this.selectionConsumed.emit();
         const choice=doc.choices.find(c=>c.sip_id===selection.sip_id);
         if(!choice?.frozen.some(f=>f.id===selection.prepared_id && f.current))
-          throw new Error('The selected snapshot is no longer current. Reopen Validation and freeze the latest working state.');
+          throw new Error('The selected snapshot is no longer current. Open SIP Snapshot and freeze the latest working state.');
         this.loading.set(false);
         await this.choose(selection.sip_id,selection.prepared_id);
       }else if(!plan && Object.values(this.selected).some(Boolean) && this.validSelection()){

@@ -57,7 +57,7 @@
 .metadata-workspace .breadcrumbs button{border:0;background:transparent;padding:0;min-height:24px;text-align:left;color:var(--link);text-decoration:underline}
 .breadcrumbs [aria-current=page]{font-weight:650}
 .breadcrumb-separator{color:var(--muted)}
-.editor-layout{grid-template-rows:minmax(150px,var(--upper-pane-height,60%)) 8px minmax(120px,1fr)}
+.editor-layout{grid-template-rows:minmax(var(--upper-pane-min-height,150px),var(--upper-pane-height,60%)) 8px minmax(120px,1fr)}
 .navigator-pane{grid-area:1/1/4/2;display:grid;grid-template-rows:minmax(0,60%) minmax(0,1fr);min-width:0;min-height:0}
 .navigator-pane>.classification-pane,.navigator-pane>.content-pane{grid-area:auto;min-width:0;min-height:0}
 .object-editor{grid-area:1/2}
@@ -72,6 +72,39 @@
 /* Validation and snapshot actions stay in the editor flow, not an overlay. */
 .validation-workflow{max-width:100%;padding:8px;line-height:1.45}
 .validation-workflow h3,.validation-workflow h4{margin:0 0 8px}
+@media(min-width:601px){.editor-layout:has(.validation-overview){--upper-pane-min-height:292px;min-height:420px}}
+.validation-controls{display:flex;align-items:end;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.validation-controls label{display:grid;gap:4px;flex:0 1 min(210px,calc(50% - 3px));min-width:0;margin:0}
+.validation-controls .validation-run-selector{flex-basis:min(280px,100%)}
+.validation-controls .validation-check-scope{flex-basis:min(128px,calc(50% - 3px))}
+.validation-controls select{width:100%;min-width:0}
+.validation-controls .validation-refresh{display:inline-flex;align-items:center;justify-content:center;width:24px;padding:2px}
+.validation-refresh img{margin:0}
+.validation-overview{border:1px solid var(--line-dark);background:var(--paper);margin:8px 0}
+.validation-workflow .validation-overview h4{margin:0;padding:5px 8px;border-bottom:1px solid var(--line);color:var(--link)}
+.validation-overview table{width:100%;table-layout:fixed;border-collapse:collapse}
+.validation-overview :is(th,td){padding:4px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.validation-overview thead{background:var(--workspace)}
+.validation-overview thead th:first-child{width:29%}
+.validation-overview thead th:nth-last-child(2){width:18%}
+.validation-overview thead th:last-child{width:13%}
+.validation-overview th:first-child{text-align:left}
+.validation-overview tbody th{font-weight:500}
+.validation-overview :is(th,td):not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.validation-overview tbody tr:last-child :is(th,td){border-bottom:0}
+.validation-overview .validation-error-count{color:#9e291c;font-weight:650}
+.validation-overview .validation-count{padding:0;border:0;background:transparent;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}
+.validation-overview .internal-validation-check.selected{background:var(--workspace)}
+.validation-overview-note{margin:6px 8px;color:var(--muted);overflow-wrap:anywhere}
+.internal-validation-findings{min-width:0}
+.internal-validation-findings .findings-heading>span{color:var(--muted)}
+.internal-validation-findings .findings-heading .secondary{margin-inline-start:auto}
+.internal-validation-findings .notes-table{min-width:0}
+.internal-validation-findings .notes-table th{position:static;width:auto}
+.internal-validation-findings .notes-table th:first-child{width:26%}
+.internal-validation-findings .notes-table th:nth-last-child(2){width:26%}
+.internal-validation-findings td{overflow-wrap:anywhere}
+.internal-validation-findings td small{display:block;color:var(--muted)}
 .validation-workflow .workflow-steps{font-weight:600}
 .working-validation,.validation-workflow .prepared-version{border:1px solid var(--line-dark);padding:12px;margin:10px 0;background:var(--field-bg)}
 .working-validation label{display:flex;flex-direction:column;gap:4px;margin:8px 0}

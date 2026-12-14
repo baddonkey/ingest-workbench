@@ -9,7 +9,7 @@ import httpx
 from app.adapters.kost import KostClient
 from app import kost_validation as kost
 from app.service import Service, put
-from app.packages import PackageError
+from app.packages import PackageError, members
 from app.store import Conflict
 
 JOB_ID = '12345678-1234-4234-8234-123456789abc'
@@ -153,8 +153,8 @@ class KostJournalTests(unittest.TestCase):
         prepared_digest = self.body['prepared_inputs'][0]['sha256']
         self.start(prepared_id='prepared-a', input_sha256=prepared_digest)
         targets = kost.inventory(self.service, self.body['id'], 'archive-a', 'sip-a')['targets']
-        self.assertEqual([item['input_sha256'] for item in targets], [self.digest, prepared_digest])
-        self.assertEqual([item['filename'] for item in targets], ['SIP_20261114_ABC_Original-name.ZIP']*2)
+        self.assertEqual([item['input_sha256'] for item in targets], [self.digest, prepared_digest, None])
+        self.assertEqual([item['filename'] for item in targets], ['SIP_20261114_ABC_Original-name.ZIP']*3)
         with self.assertRaises(KeyError):
             kost.inventory(self.service, self.body['id'], 'other-archive', 'sip-a')
         with self.assertRaises(Conflict):
@@ -250,6 +250,64 @@ class KostWorkflowTests(PreparedFixture):
         with patch.dict('os.environ', {'KOSTVAL_ENABLED': 'false'}):
             super().setUp()
 
+    def test_working_runs_retain_saved_bytes_across_edits_and_recovery(self):
+        from app import main
+        from app.auth import Principal, principal
+        from app.recovery import backup, restore
+        from fastapi.testclient import TestClient
+
+        self.service.kost_config = kost.Config(enabled=True, url='http://kost.test')
+        ident, sip_id = self.transfer['id'], self.sip['id']
+        path = f'/api/transfers/{ident}/sips/{sip_id}/kost-validations'
+        operator = Principal('operator', 'archive-a', frozenset({'archive-reader', 'archive-operator'}))
+        self.edit(text='First working metadata for KOST')
+        body = self.current()
+        with patch.object(main, 'service', self.service), patch.dict(main.app.dependency_overrides, {principal: lambda: operator}):
+            with TestClient(main.app) as client:
+                def working_target():
+                    return next(target for target in client.get(path).json()['targets'] if target['target_id'] == 'working')
+
+                first_request = {'request_id': str(uuid.uuid4()), 'working': working_target()['working']}
+                response = client.post(path, json=first_request)
+                self.assertEqual(response.status_code, 202, response.text)
+                first = response.json()
+                self.assertIsNone(first['prepared_id'])
+                self.assertEqual(self.current(), body)
+                first_zip = self.service.blob(first['input_sha256'])
+                self.assertIn(b'First working metadata for KOST', members(first_zip)[self.sip['metadata_path']])
+
+                self.edit(text='Later working metadata for KOST')
+                current = working_target()
+                self.assertIsNone(current['latest'])
+                self.assertEqual(client.post(path, json={**first_request, 'request_id': str(uuid.uuid4())}).status_code, 409)
+                self.assertEqual(client.post(path, json=first_request).json()['id'], first['id'])
+                second = client.post(path, json={'request_id': str(uuid.uuid4()), 'working': current['working']}).json()
+                self.assertNotEqual(first['input_sha256'], second['input_sha256'])
+                self.assertNotEqual(first['target_id'], second['target_id'])
+                self.assertEqual(working_target()['latest']['id'], second['id'])
+                self.assertEqual({run['id'] for run in client.get(path+'/runs?working=true').json()['runs']},
+                                 {first['id'], second['id']})
+                self.assertEqual(client.get(path+'/runs').json()['runs'], [])
+
+        self.assertEqual(self.current().get('prepared_inputs', []), [])
+        def respond(request):
+            self.assertIn(first_zip, request.content)
+            return httpx.Response(200, json={'id': JOB_ID, 'status': 'valid'})
+        client = KostClient('http://kost.test', transport=httpx.MockTransport(respond))
+        self.addCleanup(client.close)
+        kost.step(self.service, client)
+        destination = self.service.data.parent/'working-kost-backup'
+        restored_data = self.service.data.parent/'working-kost-restored'
+        saved = backup(self.service, destination, actor='administrator', quiesced=True)
+        target_store = self.service_store() if self.service.store.backend == 'postgresql' else None
+        restore(destination, restored_data, self.service.schemas, expected_digest=saved['snapshot_sha256'],
+                actor='administrator', quiesced=True, store=target_store)
+        restored = Service(restored_data, self.service.schemas, store=target_store)
+        history = kost.history(restored, ident, 'archive-a', sip_id, working=True)['runs']
+        retained = next(run for run in history if run['id'] == first['id'])
+        self.assertEqual(retained['result'], 'valid')
+        self.assertEqual(restored.blob(retained['input_sha256']), first_zip)
+
     def test_multipart_upload_retains_exact_name_for_first_run_and_rerun(self):
         from fastapi.testclient import TestClient
         from app import main
@@ -334,8 +392,9 @@ class KostWorkflowTests(PreparedFixture):
         frozen = self.freeze(request)['prepared_input']
         self.freeze(request)
         inventory = kost.inventory(self.service, self.transfer['id'], 'archive-a', self.sip['id'])
-        self.assertEqual(len(inventory['targets']), 2)
+        self.assertEqual(len(inventory['targets']), 3)
         self.assertEqual(inventory['targets'][1]['latest']['trigger'], 'freeze')
         self.assertEqual(inventory['targets'][1]['input_sha256'], frozen['sha256'])
+        self.assertIsNone(inventory['targets'][2]['latest'])
         self.assertEqual(inventory['targets'][1]['filename'], self.sip['original_filename'])
         self.assertEqual(len(kost.history(self.service, self.transfer['id'], 'archive-a', self.sip['id'], frozen['id'])['runs']), 1)

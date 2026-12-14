@@ -27,8 +27,8 @@ test('operator combines SIPs into one downloadable candidate without independent
   }
   await page.getByRole('button',{name:'Open Ingest Packager',exact:true}).first().click();
   const editor=page.getByRole('region',{name:'Versioned metadata editor'});
-  await editor.locator('.editor-type-tabs').getByRole('button',{name:'Validation',exact:true}).click();
-  const validation=editor.getByRole('region',{name:'Preparation validation'});
+  await editor.locator('.editor-type-tabs').getByRole('button',{name:'SIP Snapshot',exact:true}).click();
+  const validation=editor.getByRole('region',{name:'SIP Snapshot'});
   await validation.getByRole('textbox',{name:'Snapshot reason',exact:true}).fill('Freeze selected bytes for AIS bridge candidate.');
   await validation.getByRole('button',{name:'Freeze & validate',exact:true}).click();
   await expect(page.getByRole('button',{name:'Back to transfers',exact:true})).toBeEnabled();
@@ -94,7 +94,7 @@ test('authorize and build evidence-bound prepared AIPs with lost responses and h
   await editor.getByRole('textbox',{name:'Editing context / reason',exact:true}).fill('Describe the exact metadata selected for independent preparation review.');
   await editor.locator('[data-field-tag="titel"]').getByRole('textbox',{name:'Title',exact:true}).fill('Selected dossier for frozen review');
   await editor.locator('.reference-toolbar').getByRole('button',{name:'Save',exact:true}).click();
-  await editor.locator('.editor-type-tabs').getByRole('button',{name:'Validation',exact:true}).click();
+  await editor.locator('.editor-type-tabs').getByRole('button',{name:'SIP Snapshot',exact:true}).click();
   await editor.getByRole('button',{name:'Freeze & validate',exact:true}).click();
   await expect(editor.locator('.prepared-version')).toHaveCount(1);
   const prepared=(await get(base)).prepared_inputs[0];

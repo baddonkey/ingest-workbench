@@ -18,7 +18,7 @@ from .service import canonical, event, now, put
 from .packages import sha, PackageError
 from .store import Conflict
 from .postgres import aggregates, outbox, validate_body
-from .kost_validation import runs as kost_runs, events as kost_events, decode as decode_kost, target as kost_target
+from .kost_validation import runs as kost_runs, events as kost_events, decode as decode_kost, validate_input as validate_kost_input
 from .persistence_transfer import blob_bindings, require_supported
 
 FORMAT='urn:ch-archive:application-recovery:2'
@@ -172,13 +172,10 @@ def validate(state,blob,schemas):
         run=decode_kost(record)
         parent=bodies.get(run['transfer_id'])
         if parent is None or parent['tenant']!=run['tenant']:raise PackageError('Orphan KOST validation')
-        selected=kost_target(parent,run['sip_id'],run['prepared_id'])
-        if any(run[key]!=selected[key] for key in ('target_id','input_sha256','profile')):
-            raise PackageError('KOST validated input binding differs')
+        validate_kost_input(parent,run,blob)
         if run['state'] not in ('QUEUED','SUBMITTING','TRACKING','REPORT','COMPLETE','SUBMISSION_UNKNOWN') or record['active']!=int(run['state']!='COMPLETE'):
             raise PackageError('Invalid KOST recovery state')
         if run['result'] not in (None,'valid','invalid','error'):raise PackageError('Invalid KOST outcome')
-        blob(run['input_sha256'])
         for key in ('response_sha256','report_sha256'):
             if run.get(key):blob(run[key])
         retained_kost[run['id']]=run

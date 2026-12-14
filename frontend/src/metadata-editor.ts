@@ -1,21 +1,23 @@
-import {Component,ElementRef,Injector,OnChanges,OnDestroy,SimpleChanges,afterNextRender,computed,inject,input,output,signal,viewChild} from '@angular/core';
+import {Component,ElementRef,Injector,OnChanges,OnDestroy,SimpleChanges,afterNextRender,computed,effect,inject,input,output,signal,untracked,viewChild} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
 import {ArchiveApi} from './archive-api';
 import {KEYCLOAK} from './identity';
 import {MetadataFieldEditor} from './metadata-field';
-import {ContentChange,MetadataField,MetadataFieldChange,MetadataObject,MetadataRow,MetadataWorkspace,MetadataOperation,PreparedInput,PreparedSelection,PreparationNote,ReorderGroup,CreationOption,MetadataNavigator,MetadataTreeObject,MetadataSample,MetadataImportSource,MetadataImportDecision} from './metadata-editor.types';
+import {ContentChange,MetadataField,MetadataFieldChange,MetadataObject,MetadataRow,MetadataWorkspace,MetadataOperation,PreparedInput,PreparedSelection,PreparationNote,ReorderGroup,CreationOption,MetadataNavigator,MetadataTreeObject,MetadataSample,MetadataImportSource,MetadataImportDecision,SipValidationReport} from './metadata-editor.types';
 import {EditorLanguage,editorText} from './metadata-editor.locale';
 import {ContextMenu,ContextMenuState,ContextCommand} from './context-menu';
 import {KostValidation} from './kost-validation';
 import {KostFileFindings} from './kost-file-findings';
-import {KostReport} from './kost-report.types';
+import {KostReport,KostWorkingVersion,sameKostWorkingVersion} from './kost-report.types';
 import {metadataTimeline} from './metadata-timeline';
 import {metadataClosurePeriods} from './metadata-closure-periods';
 import {metadataFilingStatistics} from './metadata-filing-statistics';
 import {metadataDetailStatistics} from './metadata-detail-statistics';
 
-@Component({selector:'archive-metadata-editor',standalone:true,imports:[CommonModule,FormsModule,MetadataFieldEditor,ContextMenu,KostValidation,KostFileFindings],templateUrl:'./metadata-editor.html',styleUrl:'./metadata-editor.css'})
+type ValidationChecks = 'internal'|'kost'|'both';
+
+@Component({selector:'archive-metadata-editor',standalone:true,imports:[CommonModule,FormsModule,MetadataFieldEditor,ContextMenu,KostValidation,KostFileFindings],templateUrl:'./metadata-editor.html',styleUrls:['./metadata-editor.css','./validation-findings.css']})
 export class MetadataEditor implements OnChanges,OnDestroy {
   transferId=input.required<string>();sipId=input.required<string>();revision=input.required<number>();
   changed=output<void>();working=output<boolean>();pending=output<number>();
@@ -30,11 +32,88 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   packageName=input('');originalFilename=input('');statistics=input<{payload_files:number;payload_bytes:number}|null>(null);
   contextMenu=signal<ContextMenuState|null>(null);
   kostPanel=viewChild(KostValidation);
+  readonly validationChecks=signal<ValidationChecks>('internal');
+  readonly kostChecksAvailable=computed(()=>{
+    const panel=this.kostPanel();
+    return !!panel?.selected() && !!panel.inventory()?.enabled && panel.canRun();
+  });
+  readonly checksToRun=computed(()=>this.kostChecksAvailable() ? this.validationChecks() : 'internal');
+  readonly validationRunDisabled=computed(()=>{
+    const panel=this.kostPanel(),checks=this.checksToRun();
+    if(!panel || this.busy() || (checks!=='internal' && panel.runDisabled()))return true;
+    const internal=this.internalValidationState();
+    return checks!=='kost' && (!this.internalValidationTarget() || !!internal && !internal.report && !internal.error);
+  });
+  readonly internalCheckName=signal<string|null>(null);
+  readonly internalFindingsExpanded=signal(true);
+  private readonly internalRefresh=signal(0);
+  private readonly internalReportState=signal<{key:string;refresh:number;report:SipValidationReport|null;error:string}|null>(null);
+  readonly workingValidationSelected=computed(()=>this.kostPanel()?.targetId()==='working');
+  readonly kostWorkingVersion=computed<KostWorkingVersion|null>(()=>{
+    const doc=this.document();
+    return doc?.sip_id===this.sipId() ? {source_sha256:doc.source_sha256,
+      operation_id:doc.state.head,legacy_draft_id:doc.state.legacy_draft_id} : null;
+  },{equal:sameKostWorkingVersion});
+  private readonly internalValidationActive=computed(()=>this.editorView()==='validation' || this.tool()==='kost');
+  readonly internalValidationTarget=computed(()=>{
+    const doc=this.document(),panel=this.kostPanel();
+    if(!doc || doc.sip_id!==this.sipId() || !panel)return null;
+    const working=this.workingValidationSelected()
+      ? {operationId:doc.state.head,metadataSha256:doc.state.metadata_sha256} : null;
+    const preparedId=working || panel.targetId()==='received'?null:panel.targetId();
+    const archiveSha256=preparedId?panel.selectedSnapshot()?.sha256:doc.source_sha256;
+    if(!archiveSha256)return null;
+    const query=working ? '?working=true' : preparedId ? '?'+new URLSearchParams({prepared_id:preparedId}) : '';
+    const url='/api/transfers/'+this.transferId()+'/sips/'+doc.sip_id+'/validation-checks'+query;
+    const key=JSON.stringify([url,archiveSha256,working]);
+    return {url,key,sipId:doc.sip_id,preparedId,archiveSha256,working};
+  },{equal:(a,b)=>a?.key===b?.key});
+  readonly internalValidationState=computed(()=>{
+    const state=this.internalReportState(),target=this.internalValidationTarget();
+    return state?.key===target?.key ? state : null;
+  });
+  readonly internalValidationMessage=computed(()=>{
+    const state=this.internalValidationState();
+    return state?.report ? '' : state?.error || this.text('validationInternalLoading');
+  });
+  readonly internalFindings=computed(()=>{
+    const checkName=this.internalCheckName();
+    return this.internalValidationState()?.report?.checks
+      .filter(check=>check.findings.length && (!checkName || check.check===checkName)) ?? [];
+  });
+  readonly internalValidationNodes=computed(()=>{
+    const doc=this.document(),report=this.internalValidationState()?.report;
+    return new Set(doc && report?.metadata_sha256===doc.state.metadata_sha256 ? doc.nodes.map(node=>node.id) : []);
+  });
+  private readonly loadInternalChecks=effect(onCleanup=>{
+    if(!this.internalValidationActive())return;
+    const target=this.internalValidationTarget();
+    if(!target)return;
+    const refresh=this.internalRefresh();
+    const state=untracked(this.internalValidationState);
+    if(state?.report && state.refresh===refresh)return;
+    const controller=new AbortController();
+    onCleanup(()=>controller.abort());
+    this.internalReportState.set({key:target.key,refresh,report:null,error:''});
+    this.api.request<SipValidationReport>(target.url,{signal:controller.signal}).then(report=>{
+      if(controller.signal.aborted)return;
+      const matches=target.working
+        ? report.working?.source_sha256===target.archiveSha256 && report.working.operation_id===target.working.operationId
+          && report.metadata_sha256===target.working.metadataSha256
+        : !report.working && report.input_sha256===target.archiveSha256;
+      if(!matches || report.sip_id!==target.sipId || report.prepared_id!==target.preparedId)
+        throw new Error(this.text('validationInternalUnavailable'));
+      this.internalReportState.set({key:target.key,refresh,report,error:''});
+    }).catch(()=>{
+      if(!controller.signal.aborted)this.internalReportState.set({key:target.key,refresh,report:null,error:this.text('validationInternalUnavailable')});
+    });
+  });
+  snapshotReason=viewChild<ElementRef<HTMLInputElement>>('snapshotReason');
   editorLayout=viewChild<ElementRef<HTMLElement>>('editorLayout');
   private injector=inject(Injector);
   upperPanePercent=signal(60);
   private splitterDrag:{pointerId:number;startY:number;startPercent:number;height:number}|null=null;
-  editorView=signal<'overview'|'metadata'|'statistics'|'validation'>('overview');
+  editorView=signal<'overview'|'metadata'|'statistics'|'validation'|'snapshot'>('overview');
   overviewNodes=computed(()=>{
     const nodes=this.document()?.nodes||[];
     return ['ablieferung','provenienz','paket'].flatMap(kind=>nodes.filter(node=>node.kind===kind));
@@ -53,13 +132,17 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     if(media.has('nicht digital'))return 'nicht digital';
     return '';
   });
-  chooseEditor(view:'overview'|'metadata'|'statistics'|'validation',kind?:string){
+  chooseEditor(view:'overview'|'metadata'|'statistics'|'validation'|'snapshot',kind?:string){
     if(kind){const node=this.document()?.nodes.find(n=>n.kind===kind);if(node)this.select(node.id);}
     this.editorView.set(view);
   }
   validationView(){
     this.chooseEditor('validation');
-    this.openKostValidation(this.latestFrozen()?.id || 'received');
+    this.openKostValidation();
+  }
+  openSnapshotForm(){
+    this.chooseEditor('snapshot');
+    afterNextRender(()=>this.snapshotReason()?.nativeElement.focus(),{injector:this.injector});
   }
   statisticsTimeline=computed(()=>metadataTimeline(this.document()?.nodes||[]));
   statisticsClosurePeriods=computed(()=>metadataClosurePeriods(this.document()?.nodes||[],this.language()));
@@ -71,7 +154,27 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     const doc=this.document();
     return metadataDetailStatistics(doc?.nodes||[],doc?.navigation.classification||[],doc?.navigation.hierarchy||[]);
   });
-  openKostValidation(target?:string){this.setTool('kost');this.kostPanel()?.show(target ?? this.kostPanel()?.chosen() ?? 'received');}
+  openKostValidation(target?:string){
+    this.internalCheckName.set(null);
+    this.setTool('kost');
+    const panel=this.kostPanel();
+    panel?.show(target ?? panel.chosen() ?? this.defaultValidationTarget());
+  }
+  showInternalFindings(check:string){
+    this.internalCheckName.update(current=>current===check?null:check);
+    this.setTool('kost');
+    this.internalFindingsExpanded.set(true);
+  }
+  runChecks(){
+    if(this.validationRunDisabled())return;
+    const checks=this.checksToRun();
+    this.setTool('kost');
+    if(checks!=='kost'){
+      this.internalFindingsExpanded.set(true);
+      this.internalRefresh.update(n=>n+1);
+    }
+    if(checks!=='internal')void this.kostPanel()?.run();
+  }
   startSplitterDrag(event:PointerEvent){
     if(event.button!==0)return;
     const height=this.editorLayout()?.nativeElement.getBoundingClientRect().height||0;
@@ -250,6 +353,7 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     {label:this.text('overview'),run:()=>this.chooseEditor('overview')},
     {label:this.text('statistics'),run:()=>this.chooseEditor('statistics')},
     {label:this.text('validation'),icon:'shield-check',run:()=>this.validationView()},
+    {label:this.text('sipSnapshot'),icon:'save',run:()=>this.chooseEditor('snapshot')},
     {label:this.text('changes'),icon:'file-text',run:()=>this.setTool('changes')},
     {label:this.text('history'),icon:'clock',run:()=>this.showHistory()}]);}
   preparedContext(event:MouseEvent,record:PreparedInput){this.menu(event,this.text('frozenVersions'),[
@@ -430,7 +534,7 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   searchDateError=computed(()=>!!(this.searchFrom() && this.searchUntil() && this.searchFrom()>this.searchUntil()));
   searchReport=computed(()=>{
     const report=this.kostReport();
-    return report?.available && report.input_sha256===this.assessmentSha256() && report.prepared_id===(this.frozenCurrent()?.id??null)?report:null;
+    return report?.available && report.input_sha256===this.assessmentSha256() && report.prepared_id===this.assessmentPreparedId()?report:null;
   });
   searchResults=computed(()=>{
     if(!this.searchActive() || this.searchDateError())return [];
@@ -441,7 +545,7 @@ export class MetadataEditor implements OnChanges,OnDestroy {
       if(name && !identity.includes(name))return [];
       if((this.searchFrom() || this.searchUntil()) && !this.matchesDates(node))return [];
       if(this.searchFinding()){
-        const path=node.source_id?this.kostPaths()[node.source_id]:undefined;
+        const path=this.kostPath(node);
         if(!path || !this.searchReport()?.entries?.some(entry=>entry.scope==='file' && entry.path===path && entry.mapping==='matched' && entry.findings.some(finding=>finding.severity===this.searchFinding())))return [];
       }
       const candidates=node.fields.filter(field=>(!this.searchField() || field.tag===this.searchField()) && !!field.values?.length);
@@ -669,7 +773,17 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   latestFrozen=computed(()=>this.document()?.prepared_inputs.at(-1));
   previousFrozen=computed(()=>this.document()?.prepared_inputs.slice(0,-1).reverse()||[]);
   snapshotLabels=computed(()=>Object.fromEntries((this.document()?.prepared_inputs||[]).map((record,index)=>[record.id,this.text('snapshotLabel')+' '+(index+1)+' · '+record.id.slice(0,8)])));
-  snapshotSelected(record:PreparedInput){return this.tool()==='kost' && this.kostPanel()?.chosen()===record.id;}
+  validationTargets=computed(()=>{
+    const labels=new Map<string,string>([['working',this.text('working')],['received',this.text('receivedSip')],...Object.entries(this.snapshotLabels())]);
+    for(const target of this.kostPanel()?.inventory()?.targets ?? []){
+      if(!labels.has(target.target_id))labels.set(target.target_id,target.label);
+    }
+    return labels;
+  });
+  private defaultValidationTarget(){
+    return this.frozenCurrent()?.id ?? (this.document()?.state.changed ? 'working' : 'received');
+  }
+  snapshotSelected(record:PreparedInput){return this.tool()==='kost' && this.kostPanel()?.targetId()===record.id;}
   freezeBlocked(){
     if(this.busy())return this.text('freezeBusy');
     if(this.pendingCount())return this.text('freezePending');
@@ -689,7 +803,13 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     if(this.busy() || this.handoffBusy() || this.pendingCount() || !this.canEdit() || record.id!==this.frozenCurrent()?.id)return;
     this.arrangePrepared.emit({sip_id:this.sipId(),prepared_id:record.id});
   }
-  assessmentSha256=computed(()=>this.frozenCurrent()?.sha256 || (this.document()?.state.changed?'':this.document()?.source_sha256||''));
+  assessmentSha256=computed(()=>{
+    const report=this.kostReport();
+    if(report?.working)return sameKostWorkingVersion(report.working,this.kostWorkingVersion()) ? report.input_sha256 : '';
+    return this.frozenCurrent()?.sha256 || (this.document()?.state.changed?'':this.document()?.source_sha256||'');
+  });
+  assessmentPreparedId=computed(()=>this.kostReport()?.working ? null : this.frozenCurrent()?.id ?? null);
+  kostPath(node:MetadataObject){return this.document()?.content_files?.[node.id]?.path ?? this.kostPaths()[node.source_id || ''];}
   selectedObject=computed(()=>this.document()?.nodes.find(n=>n.id===this.selected()));
   private navigationSelection=signal<{view:MetadataNavigator;key:string}|null>(null);
   breadcrumbs=computed(()=>{
@@ -732,7 +852,9 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   base(){return '/api/transfers/'+this.transferId()+'/sips/'+this.sipId()+'/preparation';}
   ngOnChanges(changes:SimpleChanges){
     const key=this.transferId()+':'+this.sipId();
-    if(key!==this.activeKey){this.activeKey=key;this.contentDraft.set(null);this.contentDialog()?.nativeElement.close();this.importDraft.set(null);this.importDialog()?.nativeElement.close();this.notesOwner.set(null);this.selected.set('');this.collapsed.set(new Set());this.reason='';this.comparison.set(null);this.resetSearchFilters();this.sampleSelection.set('');void this.load();}
+    if(key!==this.activeKey){
+      this.activeKey=key;this.contentDraft.set(null);this.contentDialog()?.nativeElement.close();this.importDraft.set(null);this.importDialog()?.nativeElement.close();this.notesOwner.set(null);this.selected.set('');this.collapsed.set(new Set());this.reason='';this.comparison.set(null);this.resetSearchFilters();this.sampleSelection.set('');void this.load();
+    }
     else if(changes['revision'] && this.document() && this.revision()!==this.document()!.revision && !this.busy() && !this.pendingCount())void this.load();
   }
   ngOnDestroy(){this.generation++;}
@@ -892,6 +1014,9 @@ export class MetadataEditor implements OnChanges,OnDestroy {
       this.checkpointName='';this.comparison.set(null);this.message.set(this.text('saved'));this.retry=null;
       // Reload the exact server-assigned row identities before another applied edit.
       const remaining=this.drafts();await this.load();
+      const applied=this.document();
+      if(applied?.sip_id===doc.sip_id && applied.state.metadata_sha256!==doc.state.metadata_sha256)
+        this.kostPanel()?.choose(this.defaultValidationTarget());
       if(kind==='import-record')this.selectImport(this.importRecords().at(-1)?.id||'');
       if(kind==='sample-record')this.sampleSelection.set(this.sampleRecords().at(-1)?.id||'');
       if(created)this.select(created);

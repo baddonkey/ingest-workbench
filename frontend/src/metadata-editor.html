@@ -23,6 +23,7 @@
         </div></details>
         <details #viewMenu><summary>{{text('viewMenu')}}</summary><div class="menu">
           <button (click)="viewMenu.open=false;chooseEditor('overview')">{{text('overview')}}</button><button (click)="viewMenu.open=false;chooseEditor('statistics')">{{text('statistics')}}</button><button (click)="viewMenu.open=false;validationView()">{{text('validation')}}</button>
+          <button (click)="viewMenu.open=false;chooseEditor('snapshot')">{{text('sipSnapshot')}}</button>
           <button (click)="viewMenu.open=false;setNavigator('inventory')">{{text('inventory')}}</button><button (click)="viewMenu.open=false;setTool('changes')">{{text('changes')}}</button>
           <button (click)="viewMenu.open=false;arrange.emit()" [disabled]="busy() || !!pendingCount()">{{text('arrange')}}</button>
         </div></details>
@@ -42,7 +43,7 @@
       <nav class="reference-toolbar" [attr.aria-label]="text('packageActions')">
         <button disabled [title]="text('creationUnavailable')"><img src="/package-turbo/file-plus.svg" alt="">{{text('newPackage')}}</button>
         <button (click)="close.emit()" [disabled]="busy()"><img src="/package-turbo/folder-open.svg" alt="">{{text('openPackage')}}</button>
-        <button (click)="openKostValidation()"><img src="/package-turbo/shield-check.svg" alt="">{{text('sipValidation')}}</button>
+        <button (click)="openKostValidation()"><img src="/package-turbo/shield-check.svg" alt="">{{text('validationHelp')}}</button>
         @if(selectedObject();as current){@if(current.kind==='datei' && current.source_id){<button (click)="previewFile.emit({id:current.source_id,language:language()})" [disabled]="busy()">{{text('previewOriginal')}}</button>
           @if(doc.content_files[current.id]){<button (click)="startContent(current,'rename')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('rename')}}</button><button (click)="startContent(current,'replace')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('contentReplace')}}</button>}
         }}
@@ -51,6 +52,7 @@
         <button (click)="startNote()" [disabled]="busy() || !canEdit() || !!pendingCount()"><img src="/package-turbo/sticky-note.svg" alt="">{{text('newNote')}}</button>
         <button (click)="showHistory()"><img src="/package-turbo/clock.svg" alt="">{{text('history')}} · {{doc.history.length}}</button>
         <button (click)="validationView()"><img src="/package-turbo/shield-check.svg" alt="">{{text('validation')}}</button>
+        <button (click)="chooseEditor('snapshot')"><img src="/package-turbo/save.svg" alt="">{{text('sipSnapshot')}}</button>
         <button (click)="action('undo')" [disabled]="busy() || !canEdit() || !doc.state.undo.length || !reason.trim()">{{text('undo')}}</button><button (click)="action('redo')" [disabled]="busy() || !canEdit() || !doc.state.redo.length || !reason.trim()">{{text('redo')}}</button>
       </nav>
     </header>
@@ -83,7 +85,7 @@
           @if(editorView()==='overview' || editorView()==='metadata'){
             @for(node of formNodes();track node.id){<article class="record" [attr.data-node-id]="node.id" (contextmenu)="nodeContext($event,node)">
               <h3><button class="record-heading" [attr.data-object-id]="editorView()==='overview' ? node.id : null" (click)="select(node.id)">{{text(node.kind,node.label)}}@if(node.kind!=='ablieferung' && node.kind!=='paket'){<ng-container> – {{node.title}}</ng-container>}</button></h3>
-              @if(kostPaths()[node.source_id || ''];as filePath){<archive-kost-file-findings [report]="kostReport()" [path]="filePath" [inputSha256]="assessmentSha256()" [preparedId]="frozenCurrent()?.id || null"/>}
+              @if(kostPath(node);as filePath){<archive-kost-file-findings [report]="kostReport()" [path]="filePath" [inputSha256]="assessmentSha256()" [preparedId]="assessmentPreparedId()"/>}
               <div class="field-group">
                 @for(field of displayFields(node);track field.id){@if(!afterSecondaryToggle(field,node)){<section class="working-field" [hidden]="node.kind!=='ablieferung' && !secondary() && !primary(field,node)" [attr.data-field-tag]="field.tag" [class.dirty]="drafts().has(field.id!)" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
                   <div class="field-heading"><label>{{text(field.tag,field.label)}} @if(field.minimum){<span class="required" [title]="text('required')">*</span>}</label></div>
@@ -208,13 +210,115 @@
             </section>
           }
           @if(editorView()==='validation'){
-            <section class="validation-workflow" aria-label="Preparation validation">
-              <h3>{{text('validation')}}</h3><p class="workflow-steps">{{text('validationSteps')}}</p>
+            <section class="validation-workflow" [attr.aria-label]="text('validation')">
+              @if(kostPanel();as panel){
+                @let workingVersion = workingValidationSelected();
+                <div class="validation-controls">
+                  <label>{{text('validationArtifact')}}
+                    <select [ngModel]="panel.targetId()" (ngModelChange)="openKostValidation($event)" [disabled]="panel.working()">
+                      @for(target of validationTargets();track target[0]){<option [value]="target[0]">{{target[1]}}</option>}
+                    </select>
+                  </label>
+                  <label class="validation-run-selector">{{text('validationRun')}}
+                    <select [ngModel]="panel.viewingRun()?.id ?? 'latest'"
+                      (ngModelChange)="setTool('kost');panel.selectRun($event)"
+                      [disabled]="!panel.selected()" [attr.aria-busy]="panel.historyBusy()">
+                      <option value="latest">{{text('validationLatestRun')}}@if(panel.selected()?.latest;as latest){ · {{latest.created*1000 | date:'medium'}}}</option>
+                      @for(run of panel.runOptions();track run.id){
+                        <option [value]="run.id">{{run.created*1000 | date:'medium'}} · {{panel.status(run)}}@if(panel.isPreviousWorkingVersion(run)){ · {{text('validationPreviousWorkingVersion')}}}</option>
+                      }
+                    </select>
+                  </label>
+                  @if(panel.next()){
+                    <button type="button" (click)="panel.loadHistory(true)" [disabled]="panel.historyBusy()">{{text('validationOlderRuns')}}</button>
+                  }
+                  <label class="validation-check-scope">{{text('validationChecksToRun')}}
+                    <select [ngModel]="checksToRun()" (ngModelChange)="validationChecks.set($event)">
+                      <option value="internal">{{text('validationInternal')}}</option>
+                      <option value="kost" [disabled]="!kostChecksAvailable()">KOST</option>
+                      <option value="both" [disabled]="!kostChecksAvailable()">{{text('validationBothChecks')}}</option>
+                    </select>
+                  </label>
+                  <button type="button" (click)="runChecks()" [disabled]="validationRunDisabled()">
+                    <img src="/package-turbo/scan-search.svg" alt="">{{text(checksToRun()!=='internal' && panel.working() ? 'validatorQueueing' : 'validationRunChecks')}}
+                  </button>
+                  <button type="button" class="validation-refresh" (click)="panel.refresh(true)" [attr.aria-label]="text('validationRefresh')" [title]="text('validationRefresh')"><img src="/package-turbo/scan-search.svg" alt=""></button>
+                  @if(canEdit()){
+                    <button type="button" (click)="openSnapshotForm()"><img src="/package-turbo/save.svg" alt="">{{text('freeze')}}</button>
+                  }
+                </div>
+                <section class="validation-overview" aria-labelledby="validation-overview-title">
+                  <h4 id="validation-overview-title">{{text('validationOverview')}}</h4>
+                  @let overview = panel.overview();
+                  @let internalState = internalValidationState();
+                  @if(overview.message;as message){
+                    <p class="validation-overview-note"><strong>KOST</strong> · <span role="status">{{message}}</span></p>
+                  }
+                  @if(workingVersion && drafts().size){
+                    <p class="validation-overview-note">{{text('validationSaveChanges')}}</p>
+                  }
+                  @if(internalValidationTarget() && !internalState?.report){
+                    <p class="validation-overview-note" aria-live="polite">{{internalValidationMessage()}}</p>
+                  }
+                  @if(overview.checks || internalState?.report){
+                    @if(overview.checks && panel.viewingRun()){
+                      <p class="validation-overview-note">KOST · {{text(panel.isPreviousWorkingVersion(panel.viewingRun()) ? 'validationPreviousWorkingVersion' : 'validationHistoricalRun')}}
+                        @if(panel.report()?.checked_at;as checkedAt){ · {{checkedAt*1000 | date:'medium'}}}
+                      </p>
+                    }
+                    <table aria-labelledby="validation-overview-title">
+                      <thead><tr>
+                        <th scope="col">{{text('validationCheck')}}</th>
+                        <th scope="col">{{text('validationInvalid')}}</th>
+                        <th scope="col">{{text('validationErrors')}}</th>
+                        <th scope="col">{{text('validationWarnings')}}</th>
+                        <th scope="col">{{text('validationValidatorErrors')}}</th>
+                        <th scope="col">{{text('validationSource')}}</th>
+                      </tr></thead>
+                      <tbody>
+                        @for(check of overview.checks ?? [];track check.check){
+                          <tr>
+                            <th scope="row">{{check.check || text('validationUnnamedCheck')}}</th>
+                            <td [class.validation-error-count]="check.invalid>0">{{check.invalid}}</td>
+                            <td [class.validation-error-count]="check.error>0">{{check.error}}</td>
+                            <td>{{check.warning}}</td>
+                            <td [class.validation-error-count]="check.validator_error>0">{{check.validator_error}}</td>
+                            <td>KOST</td>
+                          </tr>
+                        }
+                        @for(check of internalState?.report?.checks ?? [];track check.check){
+                          <tr class="internal-validation-check" [class.selected]="internalCheckName()===check.check">
+                            <th scope="row">{{text(check.check)}}</th>
+                            <td>—</td>
+                            <td [class.validation-error-count]="check.errors>0">
+                              @if(!check.assessed){
+                                <span [title]="text('validationFolderLengthUnavailable')">{{text('validationNotAssessed')}}</span>
+                              }@else if(check.findings.length){
+                                <button type="button" class="validation-count" [attr.aria-pressed]="internalCheckName()===check.check"
+                                  [attr.aria-label]="text('validationFindings')+' · '+text(check.check)" (click)="showInternalFindings(check.check)">{{check.errors}}</button>
+                              }@else{
+                                {{check.errors}}
+                              }
+                            </td>
+                            <td>{{check.assessed ? 0 : '—'}}</td><td>—</td>
+                            <td>{{text('validationInternal')}}@if(check.bar){ · BAR SIP 4.2}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  }
+                </section>
+              }
+            </section>
+          }
+          @if(editorView()==='snapshot'){
+            <section class="validation-workflow" aria-labelledby="snapshot-title">
+              <h3 id="snapshot-title">{{text('sipSnapshot')}}</h3><p class="workflow-steps">{{text('validationSteps')}}</p>
               <section class="working-validation">
                 <h4>{{text('working')}}</h4>
                 <p role="status">{{text(pendingCount() ? 'freezePending' : frozenCurrent() ? 'freezeAlreadyCurrent' : latestFrozen() ? 'workingSinceFreeze' : doc.state.head ? 'workingSaved' : 'workingUnchanged')}}</p>
                 @if(canEdit()){
-                  <label>{{text('freezeReason')}}<input [(ngModel)]="reason" maxlength="2000" [disabled]="busy()"></label>
+                  <label>{{text('freezeReason')}}<input #snapshotReason [(ngModel)]="reason" maxlength="2000" [disabled]="busy()"></label>
                   <button (click)="freeze()" [disabled]="!!freezeBlocked()" aria-describedby="freeze-blocker"><img src="/package-turbo/save.svg" alt="">{{text(busy() ? 'freezeBusy' : 'freeze')}}</button>
                   <p id="freeze-blocker" class="help">{{freezeBlocked() || text('freezeHelp')}}</p>
                 }
@@ -233,7 +337,10 @@
             </section>
           }
         </div>
-        <nav class="editor-type-tabs" [attr.aria-label]="text('editorViews')"><button [class.active]="editorView()==='overview'" (click)="chooseEditor('overview')">{{text('overview')}}</button><button [class.active]="editorView()==='statistics'" (click)="chooseEditor('statistics')">{{text('statistics')}}</button><button [class.active]="editorView()==='validation'" (click)="validationView()">{{text('validation')}}</button>@for(kind of editorKinds;track kind){<button [disabled]="!hasKind(kind)" [class.active]="editorView()==='metadata' && selectedObject()?.kind===kind" (click)="chooseEditor('metadata',kind)">{{text(kind)}}</button>}</nav>
+        <nav class="editor-type-tabs" [attr.aria-label]="text('editorViews')"><button [class.active]="editorView()==='overview'" (click)="chooseEditor('overview')">{{text('overview')}}</button><button [class.active]="editorView()==='statistics'" (click)="chooseEditor('statistics')">{{text('statistics')}}</button>
+          <button [class.active]="editorView()==='validation'" [attr.aria-pressed]="editorView()==='validation'" (click)="validationView()">{{text('validation')}}</button>
+          <button [class.active]="editorView()==='snapshot'" [attr.aria-pressed]="editorView()==='snapshot'" (click)="chooseEditor('snapshot')">{{text('sipSnapshot')}}</button>
+          @for(kind of editorKinds;track kind){<button [disabled]="!hasKind(kind)" [class.active]="editorView()==='metadata' && selectedObject()?.kind===kind" (click)="chooseEditor('metadata',kind)">{{text(kind)}}</button>}</nav>
       </section>
       <div class="workspace-splitter" role="separator" aria-orientation="horizontal" aria-label="Resize editor and tools" tabindex="0"
         [attr.aria-valuemin]="35" [attr.aria-valuemax]="80" [attr.aria-valuenow]="upperPanePercent()"
@@ -242,9 +349,73 @@
         (pointerup)="endSplitterDrag($event)" (pointercancel)="endSplitterDrag($event)"
         (keydown)="splitterKeydown($event)"><span aria-hidden="true"></span></div>
       <section class="tools-pane" [attr.aria-label]="text('tools')">
-        <nav class="tool-tabs" [attr.aria-label]="text('tools')"><button class="secondary" [attr.aria-pressed]="tool()==='kost'" (click)="openKostValidation()"><img src="/package-turbo/shield-check.svg" alt="">{{text('sipValidation')}}</button><button class="secondary" [attr.aria-pressed]="tool()==='sample'" (click)="setTool('sample')"><img src="/package-turbo/scan-search.svg" alt="">{{text('sampling')}}</button><button class="secondary" [attr.aria-pressed]="tool()==='notes'" (click)="setTool('notes')"><img src="/package-turbo/sticky-note.svg" alt="">{{text('notes')}} · {{visibleNotes().length}}</button><button class="secondary" [attr.aria-pressed]="tool()==='changes'" (click)="setTool('changes')"><img src="/package-turbo/file-text.svg" alt="">{{text('changes')}} · {{pendingCount()}}</button><button class="secondary" [attr.aria-pressed]="tool()==='search'" (click)="setTool('search')"><img src="/package-turbo/search.svg" alt="">{{text('workspaceSearch')}}</button><button class="secondary" [attr.aria-pressed]="tool()==='history'" (click)="showHistory()"><img src="/package-turbo/clock.svg" alt="">{{text('history')}}</button></nav>
+        <nav class="tool-tabs" [attr.aria-label]="text('tools')"><button class="secondary" [attr.aria-pressed]="tool()==='kost'" (click)="openKostValidation()"><img src="/package-turbo/shield-check.svg" alt="">{{text('validationHelp')}}</button><button class="secondary" [attr.aria-pressed]="tool()==='sample'" (click)="setTool('sample')"><img src="/package-turbo/scan-search.svg" alt="">{{text('sampling')}}</button><button class="secondary" [attr.aria-pressed]="tool()==='notes'" (click)="setTool('notes')"><img src="/package-turbo/sticky-note.svg" alt="">{{text('notes')}} · {{visibleNotes().length}}</button><button class="secondary" [attr.aria-pressed]="tool()==='changes'" (click)="setTool('changes')"><img src="/package-turbo/file-text.svg" alt="">{{text('changes')}} · {{pendingCount()}}</button><button class="secondary" [attr.aria-pressed]="tool()==='search'" (click)="setTool('search')"><img src="/package-turbo/search.svg" alt="">{{text('workspaceSearch')}}</button><button class="secondary" [attr.aria-pressed]="tool()==='history'" (click)="showHistory()"><img src="/package-turbo/clock.svg" alt="">{{text('history')}}</button></nav>
         <div class="tool-body">
-          <div class="kost-panel-container" [class.active]="tool()==='kost'" [hidden]="tool()!=='kost'"><archive-kost-validation [transferId]="transferId()" [sipId]="sipId()" [revision]="revision()" [sourceSha256]="sourceSha256()" [targetLabels]="snapshotLabels()" [preparedInputs]="doc.prepared_inputs" (serviceEnabled)="kostEnabledChange.emit($event)" (statuses)="kostStatusesChange.emit($event)" (reportChanged)="kostReportChange.emit($event)" (fileSelected)="kostFileSelected.emit($event)"/></div>
+          <div class="kost-panel-container" [class.active]="tool()==='kost'" [hidden]="tool()!=='kost'">
+            <archive-kost-validation [transferId]="transferId()" [sipId]="sipId()" [revision]="revision()" [sourceSha256]="sourceSha256()" [language]="language()" [targetLabels]="snapshotLabels()" [preparedInputs]="doc.prepared_inputs" [workingVersion]="kostWorkingVersion()" [runSelectorActive]="editorView()==='validation'" (serviceEnabled)="kostEnabledChange.emit($event)" (statuses)="kostStatusesChange.emit($event)" (reportChanged)="kostReportChange.emit($event)" (fileSelected)="kostFileSelected.emit($event)">
+              @if(internalValidationTarget()){
+                @let checkName = internalCheckName();
+                @let checks = internalFindings();
+                @let panel = kostPanel();
+                <section class="internal-validation-findings" [attr.aria-label]="text('validationInternalFindings')">
+                  <div class="findings-heading">
+                    <button class="findings-toggle" type="button" aria-controls="internal-findings-panel"
+                      [attr.aria-expanded]="internalFindingsExpanded()" (click)="internalFindingsExpanded.set(!internalFindingsExpanded())">
+                      <span aria-hidden="true">{{internalFindingsExpanded() ? '▾' : '▸'}}</span>{{text('validationInternalFindings')}}
+                    </button>
+                    @if(internalFindingsExpanded()){
+                      @if(checkName){
+                        <span>{{text(checkName)}} · {{panel?.targetLabel()}}</span>
+                      }@else if(panel?.isPreviousWorkingVersion(panel?.viewingRun() ?? null)){
+                        <span>{{text('working')}}</span>
+                      }
+                      @if(!internalValidationState()?.report){
+                        <span role="status">{{internalValidationMessage()}}</span>
+                      }@else if(!checks.length){
+                        <span role="status">{{text('validationNoFindings')}}</span>
+                      }
+                      @if(checkName){
+                        <button type="button" class="secondary" (click)="internalCheckName.set(null)">{{text('validationAllFindings')}}</button>
+                      }
+                    }
+                  </div>
+                  <div id="internal-findings-panel" [hidden]="!internalFindingsExpanded()">
+                    @if(checks.length){
+                      <table class="notes-table" [attr.aria-label]="text('validationFindings')"><thead><tr>
+                        @if(!checkName){<th scope="col">{{text('validationCheck')}}</th>}
+                        <th scope="col">{{text('notesObject')}}</th>
+                        <th scope="col">{{text('validationFinding')}}</th>
+                      </tr></thead><tbody>
+                        @for(check of checks;track check.check){
+                          @for(finding of check.findings;track $index){
+                            <tr>
+                              @if(!checkName){<td>{{text(check.check)}}</td>}
+                              <td>
+                                @if(finding.node_id && internalValidationNodes().has(finding.node_id)){
+                                  <button type="button" class="metadata-search-link" (click)="select(finding.node_id)">{{finding.object}}</button>
+                                }@else{
+                                  {{finding.object}}
+                                }
+                              </td><td>
+                                {{text(finding.code)}}
+                                @if(finding.value){<small>{{finding.value}}</small>}
+                                @if(finding.reference){<small>{{text('validationParentPeriod')}} · {{finding.reference}}</small>}
+                              </td>
+                            </tr>
+                          }
+                        }
+                      </tbody></table>
+                      @for(check of checks;track check.check){
+                        @if(check.errors>check.findings.length){
+                          <p class="help">@if(!checkName){ {{text(check.check)}} · }{{text('validationFindingsShown')}} {{check.findings.length}} / {{check.errors}}</p>
+                        }
+                      }
+                    }
+                  </div>
+                </section>
+              }
+            </archive-kost-validation>
+          </div>
           @if(tool()==='sample'){
             <form class="sample-toolbar" (ngSubmit)="drawSample()">
               <label>{{text('sampleMode')}}<select name="sampleMode" [ngModel]="sampleMode()" (ngModelChange)="sampleMode.set($event);sampleParametersChanged()" [disabled]="sampleLoading() || busy()"><option value="absolute">{{text('sampleAbsolute')}}</option><option value="percent">{{text('samplePercent')}}</option></select></label>

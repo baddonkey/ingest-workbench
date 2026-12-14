@@ -37,10 +37,15 @@ async def missing(request:Request,exc:KeyError): return JSONResponse(status_code
 class Model(BaseModel): model_config=ConfigDict(extra='forbid')
 class NewTransfer(Model): title:str=Field(min_length=1,max_length=200)
 class Revision(Model): revision:int=Field(ge=0)
+class KostWorkingVersion(Model):
+    source_sha256:str=Field(pattern='^[0-9a-f]{64}$')
+    operation_id:str|None=Field(max_length=100)
+    legacy_draft_id:str|None=Field(max_length=100)
 class KostValidation(Model):
     request_id:str=Field(pattern='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-    input_sha256:str=Field(pattern='^[0-9a-f]{64}$')
+    input_sha256:str|None=Field(default=None,pattern='^[0-9a-f]{64}$')
     prepared_id:str|None=Field(default=None,min_length=1,max_length=100)
+    working:KostWorkingVersion|None=None
     acknowledge_uncertain:bool=False
 class UnitRef(Model): sip_id:str;unit_id:str
 class Target(Model): label:str=Field(min_length=1,max_length=200);units:list[UnitRef]=Field(min_length=1,max_length=1000)
@@ -336,6 +341,11 @@ def package_workspace(ident:str,sip_id:str,u:Principal=Depends(require('archive-
     from .package_handler import workspace
     return JSONResponse(workspace(service,ident,u.tenant,sip_id),headers={'Cache-Control':'no-store'})
 
+@app.get('/api/transfers/{ident}/sips/{sip_id}/validation-checks')
+def sip_validation_checks(ident:str,sip_id:str,prepared_id:str|None=None,working:bool=False,u:Principal=Depends(require('archive-reader'))):
+    from .sip_validation_checks import artifact_checks
+    return JSONResponse(artifact_checks(service,ident,u.tenant,sip_id,prepared_id,working=working),headers={'Cache-Control':'no-store'})
+
 @app.get('/api/transfers/{ident}/sips/{sip_id}/kost-validations')
 def kost_inventory(ident:str,sip_id:str,u:Principal=Depends(require('archive-reader'))):
     from .kost_validation import inventory
@@ -347,9 +357,9 @@ def kost_start(ident:str,sip_id:str,data:KostValidation,u:Principal=Depends(requ
     return JSONResponse(start(service,ident,u.tenant,u.sub,sip_id,data.model_dump()),status_code=202,headers={'Cache-Control':'no-store'})
 
 @app.get('/api/transfers/{ident}/sips/{sip_id}/kost-validations/runs')
-def kost_history(ident:str,sip_id:str,prepared_id:str|None=None,before:str|None=None,u:Principal=Depends(require('archive-reader'))):
+def kost_history(ident:str,sip_id:str,prepared_id:str|None=None,before:str|None=None,working:bool=False,u:Principal=Depends(require('archive-reader'))):
     from .kost_validation import history
-    return JSONResponse(history(service,ident,u.tenant,sip_id,prepared_id,before),headers={'Cache-Control':'no-store'})
+    return JSONResponse(history(service,ident,u.tenant,sip_id,prepared_id,before,working=working),headers={'Cache-Control':'no-store'})
 
 @app.get('/api/transfers/{ident}/sips/{sip_id}/kost-validations/runs/{run_id}')
 def kost_run(ident:str,sip_id:str,run_id:str,u:Principal=Depends(require('archive-reader'))):
