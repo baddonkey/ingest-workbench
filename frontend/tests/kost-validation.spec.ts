@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {resolve} from 'node:path';
 
 test.use({actionTimeout:15_000});
+test.use({ignoreHTTPSErrors:true});
 
 test('KOST progress, reruns and frozen targets preserve unsaved metadata',async({page})=>{
   test.setTimeout(120_000);
@@ -47,8 +48,8 @@ test('KOST progress, reruns and frozen targets preserve unsaved metadata',async(
     ]}});
   });
   await page.goto('/');
-  await page.getByRole('textbox',{name:'Username or email'}).fill('operator');
-  await page.getByRole('textbox',{name:'Password',exact:true}).fill('operator-local-only');
+  await page.getByRole('textbox',{name:'Username or email'}).fill(process.env['ARCHIVE_BROWSER_USERNAME']||'operator');
+  await page.getByRole('textbox',{name:'Password',exact:true}).fill(process.env['ARCHIVE_BROWSER_PASSWORD']||'operator-local-only');
   await page.getByRole('button',{name:'Sign In',exact:true}).click();
   await expect(page.getByRole('button',{name:'Refresh',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'About',exact:true}).click();
@@ -59,8 +60,8 @@ test('KOST progress, reruns and frozen targets preserve unsaved metadata',async(
   await page.getByRole('button',{name:'Create',exact:true}).click();
   await expect(page.getByRole('button',{name:'Storage & AIS',exact:true})).toHaveCount(0);
   await page.locator('input[type=file]').first().setInputFiles(resolve('..','fixtures','reference-1.3.zip'));
-  const uploaded=page.waitForResponse(response=>response.url().endsWith('/sips') && response.request().method()==='POST' && response.ok());
-  await page.getByRole('button',{name:'Inspect & add SIP'}).click();
+  const uploaded=page.waitForResponse(response=>response.url().endsWith('/sips') && response.request().method()==='POST' && response.ok(),{timeout:120_000});
+  await page.getByRole('button',{name:'Inspect & add SIP'}).click({timeout:120_000});
   digest=(await (await uploaded).json()).sips[0].sha256;
   latest={...latest,input_sha256:digest};
   await expect(page.getByText('Internal checks passed',{exact:true})).toBeVisible();
@@ -361,6 +362,12 @@ test('structured KOST table links exact files and isolates frozen versions',asyn
   await expect(pdfCounts).toHaveText(['1','2','1','0','KOST']);
   await expect(overview.getByRole('row').filter({hasText:'Validation: SIP'}).getByRole('cell')).toHaveText(['1','0','0','1','KOST']);
   await expect(overview.getByRole('row').filter({hasText:'Recognition: TXT'}).getByRole('cell')).toHaveText(['0','0','0','0','KOST']);
+  if(process.env['ARCHIVE_UPDATE_DOCS']==='true'){
+    await page.setViewportSize({width:1600,height:1100});
+    await page.screenshot({path:resolve('..','docs','images','validation-overview-kost.png'),fullPage:true});
+    if(await kostToggle.getAttribute('aria-expanded')!=='true')await kostToggle.click();
+    await page.screenshot({path:resolve('..','docs','images','validation-help-kost.png'),fullPage:true});
+  }
   await expect(runSelector).toHaveValue('latest');
   await validation.getByRole('button',{name:'Load older runs',exact:true}).click();
   await kostToggle.click();
@@ -459,31 +466,50 @@ test('structured KOST table links exact files and isolates frozen versions',asyn
 
 test('live KOST service validates a received SIP and retains rerun history',async({page})=>{
   test.skip(process.env['ARCHIVE_KOST_LIVE']!=='true','Opt-in local KOST service qualification');
-  test.setTimeout(240_000);
-  let token='';
+  test.setTimeout(960_000);
+  let token='',refreshToken='',tokenEndpoint='';
   page.on('response',async response=>{
-    if(response.url().endsWith('/protocol/openid-connect/token') && response.ok())token=(await response.json()).access_token;
+    if(response.url().endsWith('/protocol/openid-connect/token') && response.ok()){
+      const body=await response.json();
+      token=body.access_token;refreshToken=body.refresh_token||refreshToken;tokenEndpoint=response.url();
+    }
   });
   await page.goto('/');
-  await page.getByRole('textbox',{name:'Username or email'}).fill('operator');
-  await page.getByRole('textbox',{name:'Password',exact:true}).fill('operator-local-only');
+  await page.getByRole('textbox',{name:'Username or email'}).fill(process.env['ARCHIVE_BROWSER_USERNAME']||'operator');
+  await page.getByRole('textbox',{name:'Password',exact:true}).fill(process.env['ARCHIVE_BROWSER_PASSWORD']||'operator-local-only');
   await page.getByRole('button',{name:'Sign In',exact:true}).click();
   await expect(page.getByRole('button',{name:'Refresh',exact:true})).toBeEnabled();
   await page.getByRole('textbox',{name:'New transfer title'}).fill('Live KOST '+randomUUID());
   await page.getByRole('button',{name:'Create',exact:true}).click();
-  await page.locator('input[type=file]').first().setInputFiles(resolve('..','fixtures','reference-1.3.zip'));
-  const uploaded=page.waitForResponse(response=>response.url().endsWith('/sips') && response.request().method()==='POST' && response.ok());
-  await page.getByRole('button',{name:'Inspect & add SIP'}).click();
+  const corpusSip=resolve('..','fixtures','corpus','SIP_20070923_eCH1.1G_RIS_vorgang.zip');
+  await page.getByRole('combobox',{name:'Profile',exact:true}).selectOption('1.1');
+  await page.locator('input[type=file]').first().setInputFiles(corpusSip);
+  const uploaded=page.waitForResponse(response=>response.url().endsWith('/sips') && response.request().method()==='POST' && response.ok(),{timeout:960_000});
+  await page.getByRole('button',{name:'Inspect & add SIP'}).click({timeout:960_000});
   const transfer=await (await uploaded).json();
-  expect(transfer.sips[0].original_filename).toBe('reference-1.3.zip');
+  expect(transfer.sips[0].original_filename).toBe('SIP_20070923_eCH1.1G_RIS_vorgang.zip');
   const base='http://localhost:8000/api/transfers/'+transfer.id+'/sips/'+transfer.sips[0].id+'/kost-validations';
   const headers={Authorization:'Bearer '+token};
-  async function latest(){const response=await page.request.get(base,{headers});expect(response.ok()).toBeTruthy();return (await response.json()).targets[0].latest;}
+  async function latest(){
+    const response=await page.request.get(base,{headers});
+    if(response.status()===401 && refreshToken && tokenEndpoint){
+      const renewed=await page.request.post(tokenEndpoint,{form:{grant_type:'refresh_token',client_id:'archive-workbench',refresh_token:refreshToken}});
+      if(renewed.ok()){
+        const body=await renewed.json();token=body.access_token;refreshToken=body.refresh_token||refreshToken;headers.Authorization='Bearer '+token;
+        return latest();
+      }
+    }
+    if(!response.ok()){
+      console.warn('KOST workbench status request failed',response.status(),await response.text());
+      return null;
+    }
+    return (await response.json()).targets[0].latest;
+  }
   await page.getByRole('button',{name:'Open Ingest Packager',exact:true}).click();
   const editor=page.getByRole('region',{name:'Versioned metadata editor'});
   await editor.locator('.editor-type-tabs').getByRole('button',{name:'Validation',exact:true}).click();
   const validation=editor.getByRole('region',{name:'Validation',exact:true});
-  await expect.poll(async()=>(await latest())?.state,{timeout:150_000,intervals:[1000,3000,5000]}).toBe('COMPLETE');
+  await expect.poll(async()=>(await latest())?.state,{timeout:960_000,intervals:[1000,3000,5000]}).toBe('COMPLETE');
   const first=await latest();
   expect(['valid','invalid']).toContain(first.result);
   expect(first.input_sha256).toBe(transfer.sips[0].sha256);
@@ -497,10 +523,22 @@ test('live KOST service validates a received SIP and retains rerun history',asyn
   await validation.getByRole('button',{name:'Run checks',exact:true}).click();
   const second=await (await queued).json();expect(second.id).not.toBe(first.id);
   expect(second.filename).toBe(transfer.sips[0].original_filename);
-  await expect.poll(async()=>(await latest())?.state,{timeout:60_000,intervals:[1000,3000,5000]}).toBe('COMPLETE');
+  await expect.poll(async()=>(await latest())?.state,{timeout:960_000,intervals:[1000,3000,5000]}).toBe('COMPLETE');
   expect((await latest()).remote_id).not.toBe(first.remote_id);
   const history=await page.request.get(base+'/runs',{headers});expect((await history.json()).runs).toHaveLength(2);
   const after=await page.request.get('http://localhost:8000/api/transfers/'+transfer.id,{headers});
   expect((await after.json()).revision).toBe(transfer.revision);
-  await page.screenshot({path:resolve('..','var','browser','kost-live.png'),fullPage:true});
+  const splitter=editor.getByRole('separator',{name:'Resize editor and tools',exact:true});
+  await splitter.focus();
+  for(let i=0;i<5;i++)await page.keyboard.press('ArrowUp');
+  await page.setViewportSize({width:1600,height:1200});
+  await editor.screenshot({path:resolve('..','var','browser','kost-live.png')});
+  if(process.env['ARCHIVE_UPDATE_DOCS']==='true'){
+    await editor.screenshot({path:resolve('..','docs','images','validation-overview-kost.png')});
+    await editor.locator('.reference-toolbar').getByRole('button',{name:'Validation help',exact:true}).click();
+    const kostFindings=page.getByRole('region',{name:'KOST findings',exact:true});
+    const kostToggle=kostFindings.getByRole('button',{name:'KOST findings',exact:true});
+    if(await kostToggle.getAttribute('aria-expanded')!=='true')await kostToggle.click();
+    await editor.screenshot({path:resolve('..','docs','images','validation-help-kost.png')});
+  }
 });

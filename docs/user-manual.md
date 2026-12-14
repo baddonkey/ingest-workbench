@@ -466,6 +466,13 @@ selected run’s retained XML from the **Validation help** header.
 
 ![Validation help with Internal findings collapsed and KOST findings open, showing report filters and the XML download](images/validation-help.png)
 
+The KOST-specific overview and help regions can also be captured independently
+when documenting a deployment or updating the example report:
+
+![KOST validation overview with per-check outcome totals](images/validation-overview-kost.png)
+
+![KOST Validation help with report findings and download controls](images/validation-help-kost.png)
+
 Recognized, not assessed, invalid, service error and validator error are not
 passes. An uncertain submission may already have created a remote job: a
 confirmed re-run can create a duplicate. Consult the
