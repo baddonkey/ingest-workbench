@@ -114,11 +114,13 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   upperPanePercent=signal(60);
   private splitterDrag:{pointerId:number;startY:number;startPercent:number;height:number}|null=null;
   editorView=signal<'overview'|'metadata'|'statistics'|'validation'|'snapshot'>('overview');
+  readonly overviewCollapsed=signal<Set<string>>(new Set());
   overviewNodes=computed(()=>{
     const nodes=this.document()?.nodes||[];
     return ['ablieferung','provenienz','paket'].flatMap(kind=>nodes.filter(node=>node.kind===kind));
   });
   formNodes=computed(()=>this.editorView()==='overview'?this.overviewNodes():this.selectedObject()?[this.selectedObject()!]:[]);
+  toggleOverviewRecord(id:string){this.overviewCollapsed.update(collapsed=>{const next=new Set(collapsed);if(next.has(id))next.delete(id);else next.add(id);return next;});}
   editorKinds=['ordnungssystem','ordnungssystemposition','dossier','dokument','vorgang','aktivitaet','mappe','datei','ordner'];
   badge(kind:string){return ({ordnungssystem:'OS',ordnungssystemposition:'OSP',dossier:'D',subdossier:'SD',dokument:'Dk',mappe:'M',vorgang:'V',aktivitaet:'A',paket:'P',ordner:'O',datei:'F'} as Record<string,string>)[kind]||'';}
   fieldText(node:MetadataObject|undefined,tag:string){return this.describe(node?.fields.find(f=>f.tag===tag)?.values).replace(/\n/g,' · ');}

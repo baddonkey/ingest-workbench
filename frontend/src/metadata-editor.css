@@ -150,3 +150,4 @@
 .import-review-table thead th{position:sticky;top:0;z-index:1;background:var(--table-head)}
 .import-review-table input,.import-review-table select{max-width:100%;width:100%;box-sizing:border-box}
 .import-review-table .import-value{white-space:pre-wrap}
+.record-heading-row{display:flex;align-items:center;gap:4px;min-height:27px;margin:0 0 5px;padding:1px 6px;background:var(--control-gradient);border:1px solid var(--line-dark)}.record-heading{flex:1;text-align:left}.record-toggle{flex:none;border:0!important;background:transparent!important;color:var(--link)!important;padding:0 3px!important;min-height:20px!important;font-size:15px!important}

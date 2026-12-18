@@ -3,7 +3,6 @@
     <header class="workspace-chrome">
       <nav class="menubar" [attr.aria-label]="text('menuBar')">
         <details #packageMenu><summary>{{text('packageMenu')}}</summary><div class="menu">
-          <button (click)="packageMenu.open=false;chooseEditor('metadata','paket')">{{text('packageMetadata')}}</button>
           <button disabled [title]="text('creationUnavailable')">{{text('newPackage')}}</button>
           <button (click)="packageMenu.open=false;close.emit()" [disabled]="busy()"><img src="/package-turbo/folder-open.svg" alt="">{{text('openPackage')}}</button>
           <button (click)="packageMenu.open=false;downloadWorking()"><img src="/package-turbo/file-text.svg" alt="">{{text('downloadMetadata')}}</button>
@@ -84,8 +83,8 @@
         <div class="working-form">
           @if(editorView()==='overview' || editorView()==='metadata'){
             @for(node of formNodes();track node.id){<article class="record" [attr.data-node-id]="node.id" (contextmenu)="nodeContext($event,node)">
-              <h3><button class="record-heading" [attr.data-object-id]="editorView()==='overview' ? node.id : null" (click)="select(node.id)">{{text(node.kind,node.label)}}@if(node.kind!=='ablieferung' && node.kind!=='paket'){<ng-container> – {{node.title}}</ng-container>}</button></h3>
-              @if(kostPath(node);as filePath){<archive-kost-file-findings [report]="kostReport()" [path]="filePath" [inputSha256]="assessmentSha256()" [preparedId]="assessmentPreparedId()"/>}
+              <h3 class="record-heading-row">@if(editorView()==='overview'){<button type="button" class="record-toggle" (click)="toggleOverviewRecord(node.id)" [attr.aria-expanded]="!overviewCollapsed().has(node.id)" [attr.aria-label]="(overviewCollapsed().has(node.id) ? text('unfold') : text('fold'))+': '+text(node.kind,node.label)">{{overviewCollapsed().has(node.id) ? '▸' : '▾'}}</button>}<button type="button" class="record-heading" [attr.data-object-id]="editorView()==='overview' ? node.id : null" (click)="editorView()==='overview' ? toggleOverviewRecord(node.id) : select(node.id)">{{text(node.kind,node.label)}}@if(node.kind!=='ablieferung' && node.kind!=='paket'){<ng-container> – {{node.title}}</ng-container>}</button></h3>
+              <div class="record-body" [hidden]="editorView()==='overview' && overviewCollapsed().has(node.id)">@if(kostPath(node);as filePath){<archive-kost-file-findings [report]="kostReport()" [path]="filePath" [inputSha256]="assessmentSha256()" [preparedId]="assessmentPreparedId()"/>}
               <div class="field-group">
                 @for(field of displayFields(node);track field.id){@if(!afterSecondaryToggle(field,node)){<section class="working-field" [hidden]="node.kind!=='ablieferung' && !secondary() && !primary(field,node)" [attr.data-field-tag]="field.tag" [class.dirty]="drafts().has(field.id!)" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
                   <div class="field-heading"><label>{{text(field.tag,field.label)}} @if(field.minimum){<span class="required" [title]="text('required')">*</span>}</label></div>
@@ -106,6 +105,7 @@
                     <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="busy() || structurePending() || !canEdit() || !field.editable" (changed)="stage(field,$event)"/></div>
                   </section>
                 }}
+              </div>
               </div>
             </article>}
           }
