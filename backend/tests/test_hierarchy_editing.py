@@ -1,5 +1,4 @@
 """Identity-safe sibling order, exact replay, retained evidence and candidate flow."""
-import base64
 import copy
 import json
 import uuid
@@ -70,11 +69,6 @@ class HierarchyTests(HierarchyFixture):
         self.operation('undo');self.assertEqual(group(),before)
         self.operation('redo');self.assertEqual(group()['children'][-1],first)
 
-        template=client.get(base+'/import-template/json',params={'object_id':selected})
-        self.assertEqual(template.status_code,200,template.text)
-        rows=template.json()
-        assignment=next(row for row in rows if row['field']=='vorschreibung')
-        self.assertEqual(assignment['value'],first['title'])
         field=next(f for f in original['fields'] if f['tag']=='vorschreibung')
         values=copy.deepcopy(field['values']);values[0]['text']='Reviewed assignment'
         edit=request('edit-batch',edits=[dict(node_id=selected,field_id=field['id'],before=field['values'],values=values)])
@@ -84,19 +78,11 @@ class HierarchyTests(HierarchyFixture):
         self.assertEqual(node(selected)['title'],'Reviewed assignment')
         self.assertEqual(node(second['id'])['title'],second['title'])
 
-        raw=json.dumps([{'object_id':selected,'field':'vorschreibung','value':'Imported assignment'}]).encode()
-        retained=post('commands',request('import-record',import_source={
-            'filename':'activity.json','format':'json','data_base64':base64.b64encode(raw).decode()}))['operation']
-        row=retained['changes']['metadata_import_proposal']['rows'][0]
-        review=request('import-apply',import_id=retained['id'],import_decisions=[
-            dict(row_id=row['id'],action='apply',node_id=selected,field='vorschreibung',reason='')])
-        preview=post('import-preview',review)
-        self.assertEqual(preview['metadata_sha256'],post('commands',review)['operation']['after_metadata_sha256'])
         frozen=self.freeze()['prepared_input']
         self.operation('restore',target_id=note['id'])
         self.assertEqual(group(),before)
         notes=prepared_review.note_views(self.service,self.current(),[{'sip_id':self.sip['id'],'prepared_id':frozen['id']}])[0]['notes']
-        self.assertEqual([(n['node_id'],n['object_title']) for n in notes],[(selected,'Imported assignment')])
+        self.assertEqual([(n['node_id'],n['object_title']) for n in notes],[(selected,'Reviewed assignment')])
         self.assertEqual(node(selected)['title'],first['title'])
         working.validate_retained(self.current(),self.service.blob,self.service.schemas)
 

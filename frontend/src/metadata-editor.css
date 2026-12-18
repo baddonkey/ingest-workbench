@@ -140,15 +140,5 @@
 .closure-periods-grid :is(th,td):nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
 .closure-sort-order{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;margin-right:7px;width:12px;color:var(--muted);font-size:8px;line-height:8px}
 .closure-sort-order::after{content:'';border-inline:3px solid transparent;border-bottom:3px solid currentColor}
-.metadata-import-dialog{width:min(1200px,calc(100vw - 32px))}
-.metadata-import-dialog .mono,.metadata-import-dialog small{overflow-wrap:anywhere;white-space:normal}
-.metadata-import-dialog label{display:flex;flex-direction:column;gap:4px;margin:6px 0}
-.metadata-import-dialog small{display:block;font-weight:400;margin:5px 0}
-.import-table-scroll{max-height:48dvh;overflow:auto;margin:12px 0}
-.import-review-table{min-width:860px;table-layout:fixed}
-.import-review-table th,.import-review-table td{vertical-align:top;overflow-wrap:anywhere}
-.import-review-table thead th{position:sticky;top:0;z-index:1;background:var(--table-head)}
-.import-review-table input,.import-review-table select{max-width:100%;width:100%;box-sizing:border-box}
-.import-review-table .import-value{white-space:pre-wrap}
 .record-heading-row{display:flex;align-items:center;gap:4px;min-height:27px;margin:0 0 5px;padding:1px 6px;background:var(--control-gradient);border:1px solid var(--line-dark)}.record-heading{flex:1;text-align:left}.record-toggle{flex:none;border:0!important;background:transparent!important;color:var(--link)!important;padding:0 3px!important;min-height:20px!important;font-size:15px!important}
 .editor-layout{grid-template-columns:minmax(270px,var(--navigator-pane-width,32%)) 8px minmax(0,1fr)}.object-editor{grid-area:1/3/2/4}.tools-pane{grid-area:3/3}.workspace-splitter{grid-area:2/3}.workspace-vertical-splitter{grid-area:1/2/4/3;display:flex;align-items:center;justify-content:center;min-width:8px;cursor:col-resize;touch-action:none;user-select:none;border-inline:1px solid var(--line);background:var(--workspace)}.workspace-vertical-splitter span{width:2px;height:48px;background:var(--line-dark);border-radius:2px}.workspace-vertical-splitter:hover span,.workspace-vertical-splitter:focus-visible span{background:var(--accent)}.workspace-vertical-splitter:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}@media(max-width:600px){.workspace-vertical-splitter{display:none}}

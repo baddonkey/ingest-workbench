@@ -29,7 +29,6 @@
         <details #extrasMenu><summary>{{text('extrasMenu')}}</summary><div class="menu">
           <button (click)="extrasMenu.open=false;downloadWorking()"><img src="/package-turbo/file-text.svg" alt="">{{text('downloadMetadata')}}</button>
           <button (click)="extrasMenu.open=false;showHistory()"><img src="/package-turbo/clock.svg" alt="">{{text('history')}}</button>
-          <button (click)="extrasMenu.open=false;startImports()" [disabled]="busy() || !!pendingCount()">{{text('importMetadata')}}</button>
         </div></details>
         <details #helpMenu><summary>{{text('helpMenu')}}</summary><div class="menu"><button (click)="helpMenu.open=false;about.emit()">{{text('about')}}</button><a href="https://github.com/baddonkey/package-turbo-web/blob/661334909b481d42e9a1a4dc736d1393df8ebe92/docs/manual/user-manual.md" target="_blank" rel="noopener">{{text('referenceManual')}}</a><span>{{text('gate')}}</span></div></details>
       </nav>
@@ -547,8 +546,7 @@
       <div class="history-dialog-heading"><h3 id="history-event-title">{{text('historyDetails')}}</h3><button class="close-history" (click)="historyDialog.close()">{{text('closeHistory')}}</button></div>
       @if(historyOperation();as operation){<b>{{historyLabel(operation)}}</b><small>{{operation.created | date:'medium'}} · {{actorLabel(operation.actor)}}</small><p class="mono">{{text('historyActor')}}: {{operation.actor}}</p><p>{{operation.reason}}</p><p class="mono">{{operation.id}}</p><p class="mono">{{text('historyChecksum')}} (METS/PREMIS): {{operation.evidence_sha256}}</p>
         @if(operation.changes.before || operation.changes.after){<dl><dt>{{text('before')}}</dt><dd>{{describe(operation.changes.before)}}</dd><dt>{{text('after')}}</dt><dd>{{describe(operation.changes.after)}}</dd></dl>}
-        @for(edit of operation.changes.edits || operation.changes.metadata_import?.edits;track edit.field_id){<section class="proposal"><b>{{objectTitle(edit.node_id)}} · {{text(edit.tag)}}</b><dl><dt>{{text('before')}}</dt><dd>{{describe(edit.before) || text('empty')}}</dd><dt>{{text('after')}}</dt><dd>{{describe(edit.after) || text('empty')}}</dd></dl></section>}
-        @if(operation.changes.metadata_import_proposal;as proposal){<p>{{historyValue(operation,'after')}}</p><button (click)="historyDialog.close();startImports(operation.id)">{{text('importReview')}}</button><button (click)="downloadImportSource(operation)">{{text('importDownloadSource')}}</button>}
+        @for(edit of operation.changes.edits;track edit.field_id){<section class="proposal"><b>{{objectTitle(edit.node_id)}} · {{text(edit.tag)}}</b><dl><dt>{{text('before')}}</dt><dd>{{describe(edit.before) || text('empty')}}</dd><dt>{{text('after')}}</dt><dd>{{describe(edit.after) || text('empty')}}</dd></dl></section>}
         @if(operation.changes.sample || operation.changes.sample_review){<dl>@if(operation.changes.sample_review){<dt>{{text('before')}}</dt><dd>{{historyValue(operation,'before')}}</dd>}<dt>{{text('after')}}</dt><dd>{{historyValue(operation,'after')}}</dd></dl>}
         @if(operation.kind==='structure-create'){<p>{{text(operation.changes.child_kind || '')}}</p><ul>@for(object of operation.changes.objects;track object.id){<li><button class="secondary" (click)="historyDialog.close();select(object.id)">{{object.title}}</button> · {{object.source_id}}</li>}</ul>}
         @if(operation.changes.note_id){<dl><dt>{{text('before')}}</dt><dd>{{operation.changes.note_before?.text || text('empty')}} · {{operation.changes.note_before ? text(operation.changes.note_before!.purpose) : ''}}</dd><dt>{{text('after')}}</dt><dd>{{operation.changes.note_after?.text || text('empty')}} · {{operation.changes.note_after ? text(operation.changes.note_after!.purpose) : ''}}</dd></dl>}
@@ -576,35 +574,6 @@
           <div class="editor-actions"><button type="submit" [disabled]="busy() || !reason.trim() || draft.action==='replace'&&!draft.source">{{text('contentPreview')}}</button></div>
         </form>
         @if(draft.preview;as preview){<dl><dt>{{text('before')}}</dt><dd class="mono">{{preview.content.before_path}} · {{preview.content.before_size}} B · {{preview.content.before_sha256}}</dd><dt>{{text('after')}}</dt><dd class="mono">{{preview.content.after_path}} · {{preview.content.after_size}} B · {{preview.content.after_sha256}}</dd></dl><button (click)="applyContent()" [disabled]="busy() || draft.request?.['reason']!==reason">{{text('contentApply')}}</button>}
-      }
-    </dialog>
-    <dialog #importDialog class="history-event-dialog metadata-import-dialog" aria-labelledby="metadata-import-title" (cancel)="closeImports($event)">
-      <div class="history-dialog-heading"><h3 id="metadata-import-title">{{text('importMetadata')}}</h3><button (click)="closeImports()" [disabled]="busy()">{{text('closeHistory')}}</button></div>
-      @if(importDraft();as draft){
-        <p>{{text('importScope')}}</p>
-        <details><summary>{{text('importFormatHelp')}}</summary><p>{{text('importFormatDetails')}}</p></details>
-        <div class="editor-actions"><span>{{text('importTemplate')}}</span><button (click)="downloadImportTemplate('csv')">CSV</button><button (click)="downloadImportTemplate('xlsx')">XLSX</button><button (click)="downloadImportTemplate('json')">JSON</button><button (click)="downloadImportTemplate('xml')">metadata.xml</button></div>
-        @if(canEdit()){<label>{{text('importChooseFile')}}<input type="file" accept=".csv,.xlsx,.xml,.json" (change)="chooseImportFile($event)" [disabled]="busy()"></label>}
-        @if(importRecords().length){<label>{{text('importRetained')}}<select [ngModel]="draft.recordId" (ngModelChange)="selectImport($event)" [disabled]="busy() || draft.dirty"><option value=""></option>@for(record of importRecords();track record.id){<option [value]="record.id">{{record.changes.metadata_import_proposal?.source?.filename}} · {{record.created | date:'short'}} · {{record.id.slice(0,8)}}</option>}</select></label>}
-        @if(draft.source;as source){<p>{{source.filename}} · {{source.format.toUpperCase()}}</p><button (click)="retainImport()" [disabled]="busy()">{{text('importRetain')}}</button>}
-        <label>{{text('context')}}<input [(ngModel)]="reason" maxlength="2000" [disabled]="busy() || !canEdit()"></label>
-        @if(error()){<p role="alert" class="error">{{error()}}</p>}
-        @if(importProposal();as proposal){
-          <p class="mono">{{proposal.source.sha256}} · {{proposal.metadata_sha256}} · {{proposal.input_operation_id || text('statisticsInitial')}}</p>
-          @if(importRecord();as record){<div class="editor-actions"><button (click)="downloadImportSource(record)">{{text('importDownloadSource')}}</button><button (click)="download(record,'evidence')">{{text('evidence')}}</button>@if(canEdit() && !importEditable()){<button (click)="successorImport()" [disabled]="busy()">{{text('importSuccessor')}}</button>}</div>}
-          @if(!importEditable()){<p>{{text('importHistorical')}}</p>}
-          <datalist id="metadata-import-targets">@for(node of importTargets();track node.id){<option [value]="node.source_id || node.id">{{node.title}} · {{text(node.kind,node.label)}}</option>}</datalist>
-          <div class="import-table-scroll"><table class="result-table import-review-table"><colgroup><col style="width:18%"><col style="width:25%"><col style="width:18%"><col style="width:18%"><col style="width:21%"></colgroup><thead><tr><th scope="col">{{text('importSource')}}</th><th scope="col">{{text('importTarget')}}</th><th scope="col">{{text('before')}}</th><th scope="col">{{text('after')}}</th><th scope="col">{{text('importDecision')}}</th></tr></thead><tbody>
-            @for(row of proposal.rows;track row.id){@if(draft.choices[row.id];as choice){<tr [attr.data-import-row]="row.id">
-              <th scope="row"><b>{{text(row.field)}}</b><small class="mono">{{row.object_id}}</small><small>{{text('importStatus_'+row.status)}}</small>@if(row.external_before!==null){<small>{{text('importExternalBefore')}}: {{row.external_before || text('empty')}}</small>}</th>
-              <td><label>{{text('importTarget')}}<input list="metadata-import-targets" [ngModel]="choice.node_id" (ngModelChange)="updateImport(row.id,'node_id',$event)" [disabled]="busy() || !importEditable() || row.blocked"></label><label>{{text('searchMetadata')}}<select [ngModel]="choice.field" (ngModelChange)="updateImport(row.id,'field',$event)" [disabled]="busy() || !importEditable() || row.blocked">@if(!importTargetField(row.id)){<option [value]="choice.field" disabled>{{choice.field}}</option>}@for(field of importTargetFields(row.id);track field.tag){<option [value]="field.tag">{{text(field.tag,field.label)}}</option>}</select></label></td>
-              <td class="import-value">{{importTargetValue(row.id)}}</td><td class="import-value">{{row.value || text('empty')}}</td>
-              <td><label>{{text('importDecision')}}<select [ngModel]="choice.action" (ngModelChange)="updateImport(row.id,'action',$event)" [disabled]="busy() || !importEditable()"><option value="">{{text('importChooseDecision')}}</option><option value="apply" [disabled]="row.blocked">{{text('importUseValue')}}</option><option value="exclude">{{text('importExclude')}}</option></select></label>@if(choice.action==='exclude'){<label>{{text('importExcludeReason')}}<input [ngModel]="choice.reason" (ngModelChange)="updateImport(row.id,'reason',$event)" maxlength="500" [disabled]="busy() || !importEditable()" required></label>}</td>
-            </tr>}}@empty{<tr><td colspan="5">{{text('importNoChanges')}}</td></tr>}
-          </tbody></table></div>
-          @if(importEditable()){<button (click)="previewImport()" [disabled]="!canPreviewImport()">{{text('importPreview')}}</button>}
-          @if(draft.preview;as preview){<section [attr.aria-label]="text('importPreview')"><p class="mono">SHA-256 {{preview.metadata_sha256}}</p><table class="sample-table"><thead><tr><th>{{text('searchObjectName')}}</th><th>{{text('searchMetadata')}}</th><th>{{text('before')}}</th><th>{{text('after')}}</th></tr></thead><tbody>@for(edit of preview.edits;track edit.field_id){<tr><td>{{objectTitle(edit.node_id)}}</td><td>{{text(edit.tag)}}</td><td>{{describe(edit.before) || text('empty')}}</td><td>{{describe(edit.after) || text('empty')}}</td></tr>}@empty{<tr><td colspan="4">{{text('importNoChanges')}}</td></tr>}</tbody></table><button (click)="applyImport()" [disabled]="busy() || !reason.trim()">{{text(preview.edits.length ? 'bulkApply' : 'importSaveNoChangeReview')}}</button></section>}
-        }
       }
     </dialog>
     <dialog #bulkDialog class="history-event-dialog bulk-edit-dialog" aria-labelledby="bulk-edit-title" (cancel)="closeBulk($event)">

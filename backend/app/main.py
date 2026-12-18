@@ -88,16 +88,6 @@ class SampleItemReview(Model):
     node_id:str=Field(min_length=1,max_length=100)
     outcome:Literal['checked','issue']
     comment:str=Field(default='',max_length=2000)
-class MetadataImportSource(Model):
-    filename:str=Field(min_length=1,max_length=200)
-    format:Literal['csv','xlsx','xml','json']
-    data_base64:str=Field(min_length=1,max_length=349528)
-class MetadataImportDecision(Model):
-    row_id:str=Field(min_length=1,max_length=100)
-    action:Literal['apply','exclude']
-    node_id:str=Field(default='',max_length=100)
-    field:str=Field(default='',max_length=100)
-    reason:str=Field(default='',max_length=500)
 class ContentSource(Model):
     filename:str=Field(min_length=1,max_length=200)
     data_base64:str=Field(max_length=4*((MAX_EXPANDED+2)//3))
@@ -105,7 +95,7 @@ class MetadataOperation(Revision):
     request_id:str=Field(pattern='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
     source_sha256:str=Field(pattern='^[0-9a-f]{64}$')
     base_operation_id:str|None=None
-    kind:str=Field(pattern='^(edit|edit-batch|undo|redo|restore|checkpoint|note-add|note-edit|note-delete|structure-reorder|structure-create|sample-record|sample-review|import-record|import-apply|content-edit)$')
+    kind:str=Field(pattern='^(edit|edit-batch|undo|redo|restore|checkpoint|note-add|note-edit|note-delete|structure-reorder|structure-create|sample-record|sample-review|content-edit)$')
     content_action:Literal['rename','replace']|None=None
     content_name:str=Field(default='',max_length=200)
     content_source:ContentSource|None=None
@@ -134,9 +124,6 @@ class MetadataOperation(Revision):
     sample_reference:str=Field(default='',max_length=200)
     sample_id:str|None=Field(default=None,max_length=100)
     reviews:list[SampleItemReview]=Field(default_factory=list,max_length=500)
-    import_source:MetadataImportSource|None=None
-    import_id:str|None=Field(default=None,max_length=100)
-    import_decisions:list[MetadataImportDecision]=Field(default_factory=list,max_length=200)
 class FreezeInput(Revision):
     request_id:str=Field(pattern='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
     source_sha256:str=Field(pattern='^[0-9a-f]{64}$')
@@ -209,11 +196,8 @@ def metadata_request(data:MetadataOperation):
         for key in ('sample_mode','sample_size','sample_seed','sample_name','sample_reference'):request.pop(key)
     if data.kind!='sample-review':
         for key in ('sample_id','reviews'):request.pop(key)
-    if data.kind!='import-record':request.pop('import_source')
     if data.kind!='content-edit':
         for key in ('content_action','content_name','content_source'):request.pop(key)
-    if data.kind!='import-apply':
-        for key in ('import_id','import_decisions'):request.pop(key)
     return request
 
 @app.post('/api/transfers/{ident}/sips/{sip_id}/preparation/commands')
@@ -238,54 +222,6 @@ def edit_preview(ident:str,sip_id:str,data:MetadataOperation,u:Principal=Depends
     changes=apply_edits(root,info,request['edits'],fields.current_identities(history(body,sip_id)))
     updated=fields.validate(root,service.schemas,sip)
     return JSONResponse({'edits':changes,'metadata_sha256':sha(updated)},headers={'Cache-Control':'no-store'})
-
-@app.post('/api/transfers/{ident}/sips/{sip_id}/preparation/import-preview')
-def import_preview(ident:str,sip_id:str,data:MetadataOperation,u:Principal=Depends(require('archive-operator'))):
-    from .working_metadata import baseline,sip_for,history,apply_import
-    from . import editor_fields as fields
-    from .packages import xml,sha
-    from .json_codec import canonical
-    request=metadata_request(data)
-    if data.kind!='import-apply' or not data.reason.strip() or len(canonical(request))>256*1024:
-        raise PackageError('Invalid or oversized metadata import review')
-    body=service.get(ident,u.tenant);sip=sip_for(body,sip_id)
-    _,metadata,state=baseline(service,body,sip)
-    if body['revision']!=data.revision or sip['sha256']!=data.source_sha256 or state['head']!=data.base_operation_id:
-        raise Conflict('Working version changed; reload before previewing imports')
-    records=history(body,sip_id)
-    changes,updated=apply_import(xml(metadata),fields.schema(service.schemas,sip),records,
-        request,state['head'],metadata,service.schemas,sip,fields.current_identities(records))
-    return JSONResponse({'edits':changes['metadata_import']['edits'],'metadata_sha256':sha(updated)},headers={'Cache-Control':'no-store'})
-
-@app.get('/api/transfers/{ident}/sips/{sip_id}/preparation/import-template/{format}')
-def import_template(ident:str,sip_id:str,format:Literal['csv','xlsx','xml','json'],object_id:str|None=None,u:Principal=Depends(require('archive-reader'))):
-    from .working_metadata import baseline,sip_for,history
-    from . import editor_fields as fields, metadata_imports
-    from .packages import xml
-    from .package_handler import attachment_headers
-    body=service.get(ident,u.tenant);sip=sip_for(body,sip_id)
-    _,metadata,_=baseline(service,body,sip)
-    nodes,_=fields.catalog(xml(metadata),fields.schema(service.schemas,sip),
-        identities=fields.current_identities(history(body,sip_id)))
-    if object_id is not None:
-        if format=='xml':raise PackageError('XML templates require the complete metadata document')
-        nodes=[node for node in nodes if node['id']==object_id]
-        if not nodes:raise KeyError(object_id)
-    data=metadata_imports.template(nodes,format,metadata)
-    if len(data)>metadata_imports.MAX_SOURCE:raise PackageError('Template exceeds 256 KiB; select an individual object')
-    return Response(data,media_type='application/octet-stream',
-                    headers=attachment_headers('metadata-import-template.'+format))
-
-@app.get('/api/transfers/{ident}/sips/{sip_id}/preparation/import-source/{operation_id}')
-def import_source(ident:str,sip_id:str,operation_id:str,u:Principal=Depends(require('archive-reader'))):
-    from .working_metadata import sip_for,history
-    from .metadata_imports import source
-    from .package_handler import attachment_headers
-    body=service.get(ident,u.tenant);sip_for(body,sip_id)
-    record=next((record for record in history(body,sip_id) if record['id']==operation_id and record['kind']=='import-record'),None)
-    if record is None:raise KeyError(operation_id)
-    retained,data=source(record['changes']['metadata_import_proposal']['source'])
-    return Response(data,media_type='application/octet-stream',headers=attachment_headers(retained['filename']))
 
 @app.post('/api/transfers/{ident}/sips/{sip_id}/preparation/content-preview')
 def content_edit_preview(ident:str,sip_id:str,data:MetadataOperation,u:Principal=Depends(require('archive-operator'))):

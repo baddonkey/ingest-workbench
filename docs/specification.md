@@ -157,31 +157,6 @@ report for the exact assessed artifact, including original/frozen identity, not
 merely an equal ZIP digest. Missing assessments remain unassessed rather than
 zero or passing.
 
-Local external-metadata import accepts UTF-8 CSV/JSON, text-only single-sheet
-XLSX and trusted-profile eCH-0160 XML. Explicit templates define the tabular
-contract: `object_id`, `field`, `value`, optional `before`; JSON is an array.
-CSV templates use JSON-string value/baseline columns and XLSX uses text cells
-to avoid formula execution. Limits are 256 KiB source, 2,000 source rows, 200
-changed/unresolved fields, and 100 XLSX ZIP members / 4 MiB expanded data.
-XLSX formulas, numeric/date cells, external relationships, unsafe ZIP members,
-and XML DTDs are rejected.
-
-`import-record` retains the exact original source bytes/digest and baseline
-without changing metadata or undo state. Every changed/unresolved row needs an
-explicit apply/mapping or reasoned exclusion. Application is limited to editable
-scalar, single-valued fields; structured/repeated changes, native IDs, references,
-payload paths and hierarchy are not imported. XML differences outside that scope
-remain visible as blocked exclusions. Unknown identities/fields can be mapped to
-eligible existing targets; duplicate destinations are rejected. External
-baseline differences require explicit review, never automatic overwrite.
-Read-only preview and atomic application share the batch validator and trusted
-XSD, bind the retained proposal as the exact current operation head, and retain
-decisions, actual edits, actor/reason, exact retries and one-step undo. An
-all-excluded review retains decisions without XML serialization or an undo step.
-Intervening operations require a retained successor proposal. Exact raw sources
-are included in METS/PREMIS evidence and verified through freeze/recovery;
-templates/source downloads require reader access, record/preview/apply require
-operator access, and all are SIP/tenant scoped.
 
 Original-file previews are opt-in and retain the original SIP/member identity and
 SHA-256 even when launched from the working editor. The authenticated client

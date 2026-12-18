@@ -16,10 +16,8 @@ VOCABULARY = 'urn:ingest-workbench:preparation-events:1'
 def bundle(service, body, sip):
     records = [r for r in body['metadata_operations'] if r['sip_id']==sip['id']]
     payload = {'original.zip':service.blob(sip['sha256'])}
-    from . import metadata_imports
     from . import content_editing
-    imported=metadata_imports.evidence_sources(records)
-    payload.update(imported|content_editing.evidence_sources(records,service.blob))
+    payload.update(content_editing.evidence_sources(records,service.blob))
     archives={digest:service.blob(digest) for digest in content_editing.archive_digests(records)}
     from . import preparation_notes as notes
     if any(r['kind'] in notes.KINDS for r in records):
@@ -42,15 +40,14 @@ def bundle(service, body, sip):
                 payload['legacy/'+draft['id']+'.json'] = service.blob(draft['changes_sha256'])
                 payload['legacy/'+draft['id']+'.xml'] = service.blob(draft['metadata_sha256'])
     premis = ET.Element('{'+P+'}premis',nsmap={'premis':P,'xsi':I},version='3.0')
-    objects = {sha(data):data for data in imported.values()} | archives | {sip['sha256']:payload['original.zip'],**versions}
-    import_formats={sha(data):path.rsplit('.',1)[-1].upper() for path,data in imported.items()}
+    objects = archives | {sip['sha256']:payload['original.zip'],**versions}
     for digest,data in objects.items():
         obj = el(premis,P,'object',**{'{'+I+'}type':'premis:file'})
         identifier(obj,'objectIdentifier','urn:sha256:'+digest)
         char = el(obj,P,'objectCharacteristics');el(char,P,'compositionLevel',0)
         fix = el(char,P,'fixity');el(fix,P,'messageDigestAlgorithm','SHA-256');el(fix,P,'messageDigest',digest)
         el(char,P,'size',len(data))
-        fmt = el(char,P,'format');el(el(fmt,P,'formatDesignation'),P,'formatName','ZIP' if digest==sip['sha256'] or digest in archives else 'XML' if digest in versions else import_formats[digest])
+        fmt = el(char,P,'format');el(el(fmt,P,'formatDesignation'),P,'formatName','ZIP' if digest==sip['sha256'] or digest in archives else 'XML')
         if digest in versions:relation(obj,'derivation','metadata of source SIP','urn:sha256:'+sip['sha256'])
     for record in records:
         ev = el(premis,P,'event');identifier(ev,'eventIdentifier',record['id'])
@@ -63,10 +60,9 @@ def bundle(service, body, sip):
            'predecessor_id':record['predecessor_id']}).decode())
         outcome = el(ev,P,'eventOutcomeInformation');el(outcome,P,'eventOutcome','success')
         identifier(ev,'linkingAgentIdentifier',record['actor'])
-        source_digest=metadata_imports.operation_source(record,records)
         content_digests=([record['changes']['content'][key] for key in ('before_archive_sha256','after_archive_sha256')]
                          if record['kind']==content_editing.KIND else [])
-        for digest in dict.fromkeys([sip['sha256'],record['before_metadata_sha256'],record['after_metadata_sha256']]+([source_digest] if source_digest else [])+content_digests):
+        for digest in dict.fromkeys([sip['sha256'],record['before_metadata_sha256'],record['after_metadata_sha256']]+content_digests):
             identifier(ev,'linkingObjectIdentifier','urn:sha256:'+digest)
     for actor in sorted({r['actor'] for r in records}):
         agent = el(premis,P,'agent');identifier(agent,'agentIdentifier',actor)
@@ -112,11 +108,7 @@ def verify(data, records, sip, schemas=None):
     index=json.loads(payload['history.json'])
     expected=[{k:v for k,v in r.items() if k!='evidence_sha256'} for r in records]
     from . import preparation_notes as notes
-    from . import metadata_imports
     from . import content_editing
-    imported=metadata_imports.evidence_sources(records)
-    if {path:content for path,content in payload.items() if path.startswith('imports/')}!=imported:
-        raise PackageError('Metadata import source evidence differs from retained originals')
     content_archives=content_editing.evidence_archives(records,payload)
     expected_notes = canonical(notes.document(records)) if any(r['kind'] in notes.KINDS for r in records) else None
     if payload.get('notes.json') != expected_notes:
@@ -143,7 +135,7 @@ def verify(data, records, sip, schemas=None):
         raise PackageError('Preparation METS current-version binding mismatch')
     if [r.get('{'+X+'}href') for r in mets.findall('m:amdSec/m:digiprovMD/m:mdRef',namespaces)]!=['premis.xml']:
         raise PackageError('Preparation METS provenance binding mismatch')
-    expected_contents={sha(content):content for content in imported.values()}
+    expected_contents={}
     expected_contents.update(content_archives)
     expected_contents.update({sip['sha256']:payload.get('original.zip')})
     expected_contents.update({record[key]:payload.get('versions/'+record[key]+'.xml')
@@ -195,9 +187,7 @@ def verify(data, records, sip, schemas=None):
         if detail!={k:record[k] for k in ('changes_sha256','actor','reason','changes','before_metadata_sha256','after_metadata_sha256','predecessor_id')}:
             raise PackageError('Preparation PREMIS before/after evidence differs from journal')
         linked={e.findtext('p:linkingObjectIdentifierValue',namespaces=namespaces) for e in ev.findall('p:linkingObjectIdentifier',namespaces)}
-        source_digest=metadata_imports.operation_source(record,records)
         expected_linked={'urn:sha256:'+d for d in (sip['sha256'],record['before_metadata_sha256'],record['after_metadata_sha256'])}
-        if source_digest:expected_linked.add('urn:sha256:'+source_digest)
         if record['kind']==content_editing.KIND:
             expected_linked.update('urn:sha256:'+record['changes']['content'][key]
                                    for key in ('before_archive_sha256','after_archive_sha256'))

@@ -4,7 +4,7 @@ import {FormsModule} from '@angular/forms';
 import {ArchiveApi} from './archive-api';
 import {KEYCLOAK} from './identity';
 import {MetadataFieldEditor} from './metadata-field';
-import {ContentChange,MetadataField,MetadataFieldChange,MetadataObject,MetadataRow,MetadataWorkspace,MetadataOperation,PreparedInput,PreparedSelection,PreparationNote,ReorderGroup,CreationOption,MetadataNavigator,MetadataTreeObject,MetadataSample,MetadataImportSource,MetadataImportDecision,SipValidationReport} from './metadata-editor.types';
+import {ContentChange,MetadataField,MetadataFieldChange,MetadataObject,MetadataRow,MetadataWorkspace,MetadataOperation,PreparedInput,PreparedSelection,PreparationNote,ReorderGroup,CreationOption,MetadataNavigator,MetadataTreeObject,MetadataSample,SipValidationReport} from './metadata-editor.types';
 import {EditorLanguage,editorText} from './metadata-editor.locale';
 import {ContextMenu,ContextMenuState,ContextCommand} from './context-menu';
 import {KostValidation} from './kost-validation';
@@ -285,9 +285,8 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     if(changes.content){const change=changes.content;return side==='before'
       ?change.before_path+' · '+change.before_size+' B · '+change.before_sha256
       :change.after_path+' · '+change.after_size+' B · '+change.after_sha256;}
-    const edits=changes.edits||changes.metadata_import?.edits;
+    const edits=changes.edits;
     if(edits)return edits.map(edit=>this.objectTitle(edit.node_id)+' · '+this.text(edit.tag)+': '+(this.describe(edit[side])||this.text('empty'))).join('\n');
-    if(changes.metadata_import_proposal)return side==='before'?this.text('empty'):changes.metadata_import_proposal.source.filename+' · '+changes.metadata_import_proposal.source.sha256+' · '+changes.metadata_import_proposal.rows.length+' '+this.text('importRows');
     if(changes.sample)return side==='before'?this.text('empty'):changes.sample.items.map(item=>item.reference+' · '+item.name).join('\n');
     if(changes.sample_review){
       const history=this.document()?.history||[],sampleId=changes.sample_review.sample_id;
@@ -319,7 +318,7 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   }
   historyLabel(operation:MetadataOperation){return [this.text(operation.kind),operation.changes.tag?this.text(operation.changes.tag):'',operation.changes.name||'',operation.kind==='structure-create'?operation.changes.objects?.map(object=>object.title).join(' · '):''].filter(Boolean).join(' · ');}
   openHistory(operation:MetadataOperation){this.historyOperation.set(operation);const dialog=this.historyDialog()?.nativeElement;if(dialog && !dialog.open){dialog.showModal();dialog.querySelector<HTMLButtonElement>('.close-history')?.focus();}}
-  canSave(){return !this.busy() && !this.structurePending() && !this.noteDraft() && !this.sampleReviewDraft() && !this.bulkDraft() && !this.importDraft()?.dirty && this.canEdit() && this.proposed().length>0;}
+  canSave(){return !this.busy() && !this.structurePending() && !this.noteDraft() && !this.sampleReviewDraft() && !this.bulkDraft() && this.canEdit() && this.proposed().length>0;}
   async saveChanges(){
     if(!this.canSave())return;
     const dialog=this.saveReasonDialog()?.nativeElement;
@@ -522,7 +521,7 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   }
   canSaveNote(){const draft=this.noteDraft();return this.canEdit() && !this.busy() && !this.structurePending() && !this.drafts().size && !!draft?.text.trim();}
   closeNoteDialog(event?:Event){event?.preventDefault();if(this.busy())return;this.noteDraft.set(null);this.emitPending();this.noteDialog()?.nativeElement.close();}
-  pendingCount=computed(()=>this.drafts().size+(this.noteDraft()?1:0)+(this.creationDraft()?1:0)+(this.sampleReviewDraft()?1:0)+(this.bulkDraft()?1:0)+(this.importDraft()?.dirty?1:0)+(this.contentDraft()?1:0));
+  pendingCount=computed(()=>this.drafts().size+(this.noteDraft()?1:0)+(this.creationDraft()?1:0)+(this.sampleReviewDraft()?1:0)+(this.bulkDraft()?1:0)+(this.contentDraft()?1:0));
   emitPending(){this.pending.emit(this.pendingCount());}
   objectTitle(id:string){return this.document()?.nodes.find(n=>n.id===id)?.title||id;}
   startNote(note:PreparationNote|null=null){
@@ -689,101 +688,6 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     if(draft.request['reason']!==this.reason){this.error.set(this.text('refreshCreation'));return;}
     await this.mutate('content-edit',draft.request);
   }
-  importDialog=viewChild<ElementRef<HTMLDialogElement>>('importDialog');
-  importDraft=signal<{source:MetadataImportSource|null;recordId:string;choices:Record<string,Omit<MetadataImportDecision,'action'>&{action:''|'apply'|'exclude'}>;dirty:boolean;request:Record<string,unknown>|null;preview:{edits:MetadataFieldChange[];metadata_sha256:string}|null}|null>(null);
-  importRecords=computed(()=>this.document()?.history.filter(record=>record.kind==='import-record')||[]);
-  importRecord=computed(()=>this.importRecords().find(record=>record.id===this.importDraft()?.recordId));
-  importProposal=computed(()=>this.importRecord()?.changes.metadata_import_proposal);
-  importEditable=computed(()=>this.canEdit() && this.importRecord()?.id===this.document()?.state.head);
-  importTargets=computed(()=>this.document()?.nodes.filter(node=>node.fields.some(field=>this.importFieldEligible(field)))||[]);
-  private importFieldEligible(field:MetadataField){return field.editable && !field.children.length && !field.attributes.length && field.maximum===1;}
-  startImports(id?:string){
-    if(this.busy() || this.pendingCount())return;
-    this.selectImport(id||this.importRecords().at(-1)?.id||'');this.error.set('');this.importDialog()?.nativeElement.showModal();
-  }
-  selectImport(recordId:string){
-    const record=this.importRecords().find(record=>record.id===recordId);
-    this.importDraft.set({source:null,recordId,choices:Object.fromEntries((record?.changes.metadata_import_proposal?.rows||[])
-      .map(row=>[row.id,{row_id:row.id,action:'',node_id:row.node_id,field:row.field,reason:''}])),dirty:false,request:null,preview:null});
-    this.emitPending();
-  }
-  async chooseImportFile(event:Event){
-    const input=event.target as HTMLInputElement,file=input.files?.[0];input.value='';if(!file || this.busy() || !this.canEdit())return;
-    const extension=file.name.split('.').at(-1)?.toLowerCase();
-    if(extension!=='csv' && extension!=='xlsx' && extension!=='xml' && extension!=='json'){this.error.set(this.text('importFileType'));return;}
-    if(!file.size || file.size>256*1024){this.error.set(this.text('importFileLimit'));return;}
-    const generation=this.generation;this.busy.set(true);this.working.emit(true);this.error.set('');
-    try{
-      const data_base64=await this.encodedFile(file);
-      if(generation===this.generation){this.importDraft.set({source:{filename:file.name,format:extension,data_base64},recordId:'',choices:{},dirty:true,request:null,preview:null});this.emitPending();}
-    }catch(error){if(generation===this.generation)this.error.set(error instanceof Error?error.message:this.text('importReadFailed'));}
-    finally{this.busy.set(false);this.working.emit(false);input.value='';}
-  }
-  successorImport(){
-    const source=this.importProposal()?.source;if(!source || !this.canEdit() || this.busy())return;
-    this.importDraft.set({source:{filename:source.filename,format:source.format,data_base64:source.data_base64},recordId:'',choices:{},dirty:true,request:null,preview:null});this.emitPending();
-  }
-  async retainImport(){
-    const source=this.importDraft()?.source;if(!source || this.busy() || !this.canEdit())return;
-    if(!this.requireReason(()=>this.retainImport(),'importRetain'))return;
-    await this.mutate('import-record',{import_source:source});
-  }
-  updateImport(rowId:string,key:'action'|'node_id'|'field'|'reason',value:string){
-    if(key==='action' && value!=='' && value!=='apply' && value!=='exclude')return;
-    if(key==='node_id'){
-      const matches=this.document()?.nodes.filter(node=>node.id===value || node.source_id===value)||[];
-      if(matches.length===1)value=matches[0].id;
-    }
-    this.importDraft.update(draft=>{
-      if(!draft)return draft;
-      const choice=draft.choices[rowId];if(!choice)return draft;
-      const next={...choice};
-      if(key==='action'){
-        if(value!=='' && value!=='apply' && value!=='exclude')return draft;
-        next.action=value;
-      }else next[key]=value;
-      return {...draft,choices:{...draft.choices,[rowId]:next},dirty:true,request:null,preview:null};
-    });this.emitPending();
-  }
-  importTargetFields(rowId:string){const choice=this.importDraft()?.choices[rowId];return this.document()?.nodes.find(node=>node.id===choice?.node_id)?.fields.filter(field=>this.importFieldEligible(field))||[];}
-  importTargetField(rowId:string){const choice=this.importDraft()?.choices[rowId];return this.importTargetFields(rowId).find(field=>field.tag===choice?.field);}
-  importTargetValue(rowId:string){const field=this.importTargetField(rowId);return field?this.describe(field.values)||this.text('empty'):this.text('importUnresolved');}
-  importDecisions():MetadataImportDecision[]{return Object.values(this.importDraft()?.choices||{}).flatMap(choice=>choice.action?[{...choice,action:choice.action}]:[]);}
-  canPreviewImport(){
-    const rows=this.importProposal()?.rows||[],decisions=this.importDecisions();
-    return this.importEditable() && !this.busy() && !!this.reason.trim() && rows.length>0 && decisions.length===rows.length
-      && decisions.every(choice=>choice.action==='exclude'?!!choice.reason.trim():!rows.find(row=>row.id===choice.row_id)?.blocked && !!this.importTargetField(choice.row_id));
-  }
-  async previewImport(){
-    const draft=this.importDraft(),doc=this.document();if(!draft || !doc || !this.canPreviewImport())return;
-    const request={request_id:crypto.randomUUID(),revision:doc.revision,source_sha256:doc.source_sha256,base_operation_id:doc.state.head,kind:'import-apply',reason:this.reason,import_id:draft.recordId,import_decisions:this.importDecisions()};
-    const generation=this.generation;this.busy.set(true);this.working.emit(true);this.error.set('');
-    try{
-      const preview=await this.api.request<{edits:MetadataFieldChange[];metadata_sha256:string}>(this.base()+'/import-preview',{method:'POST',body:JSON.stringify(request)});
-      if(generation===this.generation)this.importDraft.set({...draft,request,preview});
-    }catch(error){if(generation===this.generation)this.error.set(error instanceof Error?error.message:this.text('importPreviewFailed'));}
-    finally{this.busy.set(false);this.working.emit(false);}
-  }
-  async applyImport(){
-    const draft=this.importDraft();if(!draft?.request || !draft.preview || this.busy())return;
-    if(draft.request['reason']!==this.reason){this.error.set(this.text('refreshCreation'));return;}
-    await this.mutate('import-apply',draft.request);
-  }
-  closeImports(event?:Event){
-    event?.preventDefault();if(this.busy())return;
-    if(this.importDraft()?.dirty && !window.confirm(this.text('discardProposals')))return;
-    this.importDraft.set(null);this.importDialog()?.nativeElement.close();this.emitPending();
-  }
-  async downloadImportTemplate(format:'csv'|'xlsx'|'xml'|'json'){
-    const object=format!=='xml' && this.selected()?'?object_id='+encodeURIComponent(this.selected()):'';
-    try{await this.api.download(this.base()+'/import-template/'+format+object,'metadata-import-template.'+format);}
-    catch(error){this.error.set(error instanceof Error?error.message:this.text('importReadFailed'));}
-  }
-  async downloadImportSource(record:MetadataOperation){
-    const source=record.changes.metadata_import_proposal?.source;if(!source)return;
-    try{await this.api.download(this.base()+'/import-source/'+record.id,source.filename);}
-    catch(error){this.error.set(error instanceof Error?error.message:this.text('importReadFailed'));}
-  }
   resetSearchFilters(){this.searchKind.set('');this.searchField.set('');this.searchName.set('');this.searchFrom.set('');this.searchUntil.set('');this.searchFinding.set('');}
   private matchesDates(node:MetadataObject){
     const texts=(rows:MetadataRow[]):string[]=>rows.flatMap(row=>[row.text,...Object.values(row.children).flatMap(texts)]);
@@ -885,7 +789,7 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   ngOnChanges(changes:SimpleChanges){
     const key=this.transferId()+':'+this.sipId();
     if(key!==this.activeKey){
-      this.activeKey=key;this.contentDraft.set(null);this.contentDialog()?.nativeElement.close();this.importDraft.set(null);this.importDialog()?.nativeElement.close();this.notesOwner.set(null);this.selected.set('');this.collapsed.set(new Set());this.reason='';this.comparison.set(null);this.resetSearchFilters();this.sampleSelection.set('');void this.load();
+      this.activeKey=key;this.contentDraft.set(null);this.contentDialog()?.nativeElement.close();this.notesOwner.set(null);this.selected.set('');this.collapsed.set(new Set());this.reason='';this.comparison.set(null);this.resetSearchFilters();this.sampleSelection.set('');void this.load();
     }
     else if(changes['revision'] && this.document() && this.revision()!==this.document()!.revision && !this.busy() && !this.pendingCount())void this.load();
   }
@@ -903,7 +807,7 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   discardPending(ask=true){
     if(this.busy())return false;
     if(ask && this.pendingCount() && !window.confirm(this.text('discardProposals')))return false;
-    this.drafts.set(new Map());this.noteDraft.set(null);this.creationDraft.set(null);this.contentDraft.set(null);this.contentDialog()?.nativeElement.close();this.closeSampleReview();this.closeBulk();this.importDraft.set(null);this.importDialog()?.nativeElement.close();this.emitPending();return true;
+    this.drafts.set(new Map());this.noteDraft.set(null);this.creationDraft.set(null);this.contentDraft.set(null);this.contentDialog()?.nativeElement.close();this.closeSampleReview();this.closeBulk();this.emitPending();return true;
   }
   reload(){if(this.discardPending()){this.comparison.set(null);void this.load();}}
   select(id:string,source?:MetadataNavigator,rowKey?:string){
@@ -1022,7 +926,6 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   async action(kind:'undo'|'redo'|'restore',target_id?:string){if(this.discardPending())await this.mutate(kind,{target_id:target_id||null});}
   private async mutate(kind:string,extra:object,fieldId?:string){
     if(this.contentDraft() && kind!=='content-edit')return false;
-    if(this.importDraft()?.dirty && kind!=='import-record' && kind!=='import-apply')return false;
     if(this.bulkDraft() && kind!=='edit-batch')return false;
     if(this.sampleReviewDraft() && kind!=='sample-review')return false;
     if(this.creationDraft() && kind!=='structure-create')return false;
@@ -1038,7 +941,6 @@ export class MetadataEditor implements OnChanges,OnDestroy {
       if(kind==='edit-batch'){this.drafts.set(new Map());this.emitPending();}
       if(kind==='edit-batch' && this.bulkDraft()){this.bulkDraft.set(null);this.bulkDialog()?.nativeElement.close();this.emitPending();}
       if(kind==='sample-review'){this.sampleReviewDraft.set(null);this.sampleReviewDialog()?.nativeElement.close();this.emitPending();}
-      if(kind==='import-apply'){this.importDraft.set(null);this.importDialog()?.nativeElement.close();this.emitPending();}
       if(kind==='content-edit'){this.contentDraft.set(null);this.contentDialog()?.nativeElement.close();this.emitPending();}
       if(kind.startsWith('note-')){this.noteDraft.set(null);this.emitPending();}
       const created=kind==='structure-create'?this.creationDraft()?.preview?.objects[0]?.id:null;
@@ -1049,7 +951,6 @@ export class MetadataEditor implements OnChanges,OnDestroy {
       const applied=this.document();
       if(applied?.sip_id===doc.sip_id && applied.state.metadata_sha256!==doc.state.metadata_sha256)
         this.kostPanel()?.choose(this.defaultValidationTarget());
-      if(kind==='import-record')this.selectImport(this.importRecords().at(-1)?.id||'');
       if(kind==='sample-record')this.sampleSelection.set(this.sampleRecords().at(-1)?.id||'');
       if(created)this.select(created);
       // Other unapplied fields stay visible, but their old row/transfer baselines must be reviewed.

@@ -14,18 +14,9 @@ from . import hierarchy_editing as hierarchy
 from . import hierarchy_creation as creation
 from . import sampling
 from . import preparation_statistics
-from . import metadata_imports
 from . import content_editing as content
 
 MAX_OPERATIONS = 500
-
-
-def apply_import(root, info, records, request, head, before, schemas, sip, identities=None):
-    edits=metadata_imports.resolve(root,info,records,request,head,sha(before),identities)
-    changes=apply_edits(root,info,edits,identities) if edits else []
-    updated=fields.validate(root,schemas,sip) if edits else before
-    return {'metadata_import':{'import_id':request['import_id'],
-            'decisions':request['import_decisions'],'edits':changes}},updated
 
 
 def apply_edits(root, info, edits, identities=None):
@@ -130,7 +121,7 @@ def workspace(service, ident, tenant, sip_id, operation_id=None):
 
 def command(service, ident, tenant, actor, sip_id, request):
     if request.get('kind') in ('note-add','note-edit'):notes.text_value(request.get('note_text'))
-    limit=4*((MAX_EXPANDED+2)//3)+256*1024 if request.get('kind')==content.KIND else 512*1024 if request.get('kind')=='import-record' else 256*1024
+    limit=4*((MAX_EXPANDED+2)//3)+256*1024 if request.get('kind')==content.KIND else 256*1024
     try:encoded=canonical(request)
     except UnicodeError as error:raise PackageError('Operation contains invalid Unicode') from error
     if len(encoded)>limit:
@@ -181,12 +172,6 @@ def command(service, ident, tenant, actor, sip_id, request):
         elif kind=='sample-review':
             changes = {'sample_review':sampling.review(records,request)}
             updated = data
-        elif kind=='import-record':
-            changes={'metadata_import_proposal':metadata_imports.proposal(root,info,request.get('import_source'),
-                service.schemas,sip,sha(data),state['head'],identities)}
-            updated=data
-        elif kind=='import-apply':
-            changes,updated=apply_import(root,info,records,request,state['head'],data,service.schemas,sip,identities)
         elif kind in ('edit','edit-batch'):
             edits = request.get('edits') if kind=='edit-batch' else [
                 {key:request.get(key) for key in ('node_id','field_id','before','values')}]
@@ -220,8 +205,7 @@ def command(service, ident, tenant, actor, sip_id, request):
         # Revalidate historical targets under the same retained trusted schema pin.
         fields.validate(xml(updated),service.schemas,sip)
         before_digest,after_digest = put(service.data,data),put(service.data,updated)
-        if (kind in ('edit','edit-batch','restore',hierarchy.KIND,creation.KIND,content.KIND) or kind in notes.KINDS
-                or kind=='import-apply' and data!=updated):
+        if kind in ('edit','edit-batch','restore',hierarchy.KIND,creation.KIND,content.KIND) or kind in notes.KINDS:
             state['undo'].append({'before':before_digest,'after':after_digest,'operation_id':request['request_id']})
             state['redo'] = []
         descriptor = {'id':request['request_id'],'sip_id':sip_id,'transfer_id':ident,'tenant':tenant,
@@ -229,7 +213,7 @@ def command(service, ident, tenant, actor, sip_id, request):
                       'before_metadata_sha256':before_digest,'after_metadata_sha256':after_digest,
                       'schema_bundle_sha256':sip['schema_bundle_sha256'],'legacy_draft_id':state['legacy_draft_id'],
                       'actor':actor,'created':created,'reason':request['reason'],'changes':changes,
-                      'request_sha256':digest,'version':10 if 'identities' in changes else 9 if kind==content.KIND else 8 if kind in metadata_imports.KINDS else 7 if kind in sampling.KINDS else 6 if kind=='edit-batch' else 5 if kind==creation.KIND else 4 if kind==hierarchy.KIND else 3 if kind in notes.KINDS or any(r['kind'] in notes.KINDS for r in records) else 2}
+                      'request_sha256':digest,'version':10 if 'identities' in changes else 9 if kind==content.KIND else 7 if kind in sampling.KINDS else 6 if kind=='edit-batch' else 5 if kind==creation.KIND else 4 if kind==hierarchy.KIND else 3 if kind in notes.KINDS or any(r['kind'] in notes.KINDS for r in records) else 2}
         record = {**descriptor,'changes_sha256':put(service.data,canonical(descriptor))}
         if sum(len(canonical(r)) for r in records)+len(canonical(record))>8*1024*1024:
             raise Conflict('Local metadata journal byte limit reached')
@@ -296,22 +280,11 @@ def validate_retained(body, blob, schemas=None):
             fields.validate_identities(xml(before),identities)
             fields.validate_identities(xml(after),after_identities)
             kind = record['kind']
-            if kind in ('edit','edit-batch','import-apply','restore',hierarchy.KIND,creation.KIND,content.KIND) or kind in notes.KINDS:
-                if kind!='import-apply' or before!=after:
-                    undo.append({'before':sha(before),'after':sha(after),'operation_id':record['id']});redo=[]
+            if kind in ('edit','edit-batch','restore',hierarchy.KIND,creation.KIND,content.KIND) or kind in notes.KINDS:
+                undo.append({'before':sha(before),'after':sha(after),'operation_id':record['id']});redo=[]
                 if kind==content.KIND:
                     if record.get('version')!=9:raise PackageError('Unknown content-edit operation version')
                     if info is not None:content.verify(record,content_versions[record['id']][0],blob,sip,schemas)
-                elif kind=='import-apply':
-                    change=record['changes'].get('metadata_import')
-                    if record.get('version')!=8 or set(record['changes'])!={'metadata_import'} or not isinstance(change,dict) or set(change)!={'import_id','decisions','edits'}:
-                        raise PackageError('Unknown retained metadata import application')
-                    if info is not None:
-                        expected,updated=apply_import(xml(before),info,records[:index],
-                            {'import_id':change['import_id'],'import_decisions':change['decisions']},
-                            record['predecessor_id'],before,schemas,sip,identities)
-                        if record['changes']!=expected or updated!=after:
-                            raise PackageError('Retained import changed unreviewed metadata')
                 elif kind=='edit-batch':
                     if info is not None:verify_batch(before,after,record,info,schemas,sip,identities)
                     elif record.get('version')!=6:raise PackageError('Unknown package-save operation version')
@@ -339,15 +312,6 @@ def validate_retained(body, blob, schemas=None):
                     element,field,_=selected;fields.attach_order(field,info,fields.type_name(element,info))
                     fields.apply(element,field,change['proposed'],identities=identities)
                     if fields.validate(root,schemas,sip)!=after:raise PackageError('Retained edit changed unapproved metadata')
-            elif kind=='import-record':
-                proposed=record['changes'].get('metadata_import_proposal')
-                if before!=after or record.get('version')!=8 or set(record['changes'])!={'metadata_import_proposal'} or not isinstance(proposed,dict):
-                    raise PackageError('Unknown retained metadata import proposal')
-                metadata_imports.source(proposed.get('source'))
-                if proposed.get('metadata_sha256')!=sha(before) or proposed.get('input_operation_id')!=record['predecessor_id']:
-                    raise PackageError('Metadata import baseline binding mismatch')
-                if info is not None and proposed!=metadata_imports.proposal(xml(before),info,proposed['source'],schemas,sip,sha(before),record['predecessor_id'],identities):
-                    raise PackageError('Retained import differs from its original source or baseline')
             elif kind in sampling.KINDS:
                 if before!=after or record.get('version')!=7:
                     raise PackageError('Sampling changed submitted XML or has unknown version')

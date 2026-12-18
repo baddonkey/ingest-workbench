@@ -318,48 +318,6 @@ This action changes metadata only; it does not rename or move payload files.
 
 ![Reviewed bulk metadata proposal listing every dossier's before and after title, proposed metadata digest and explicit Apply action](images/bulk-metadata.png)
 
-### Import and review external metadata
-
-1. Save or discard other proposals, then select **Tools > Import metadata**.
-   Download a CSV, XLSX or JSON template for the selected object, or
-   **metadata.xml** for the complete current metadata document.
-2. Select an **External metadata file**, supply an **Editing context / reason**,
-   and select **Retain import proposal**. This retains the exact original bytes
-   and SHA-256 without changing the working XML or adding an undo step.
-3. Review every source row, its identity/conflict status, current **Before**
-   value and imported **After** value. Resolve unknown identities with
-   **Target object** and **Metadata field**. Canonical editor IDs and unique
-   native XML IDs are supported. Choose **Use imported value**, or **Exclude**
-   with a **Reason for exclusion**, for every row. An external baseline conflict
-   is not accepted automatically; protected or unsupported XML changes must be
-   excluded.
-4. Select **Preview reviewed import**. Review every actual change and the
-   proposed metadata digest, then select **Apply reviewed changes**. Changing
-   decisions, mappings, exclusion reasons or the editing reason requires another
-   preview. A late invalid value rejects the entire application.
-5. **Undo** reverses the complete applied import in one step. If all rows are
-   excluded, **Retain review without metadata changes** preserves those
-   decisions without rewriting XML or adding an undo step.
-
-Supported sources are UTF-8 CSV/JSON (a BOM is accepted), text-only single-sheet
-XLSX without formulas, and eCH-0160 XML matching the SIP's trusted profile.
-Table rows use `object_id`, `field`, `value` and optional `before`; JSON is an
-array of these records. CSV templates use JSON-string `value_json`/`before_json`
-columns to preserve exact text without spreadsheet-formula execution. XLSX
-templates contain text cells. Limits are 256 KiB per original source, 2,000
-source rows, 200 changed/unresolved fields and 4 MiB expanded XLSX data.
-
-Application currently supports editable scalar, single-valued fields only,
-not structured/repeated fields, IDs, payload paths, hierarchy or file changes.
-An intervening operation makes a proposal historical: use **Create successor
-for current version** and review it against the current baseline. Original
-sources and prior decisions remain retained in history and METS/PREMIS evidence.
-Use **Download original source** to retrieve the exact submitted file. After a
-lost acknowledgement, retry the unchanged Retain/Apply action to retrieve the
-same operation. None of these preparation decisions is archival acceptance.
-
-![External metadata import showing retained source identities, explicit conflict mapping, protected-field exclusion and reviewed before/after changes](images/metadata-import.png)
-
 ### Work with hierarchy, notes and samples
 
 - Select a suitable parent and use the navigator's **+** button to see available object
