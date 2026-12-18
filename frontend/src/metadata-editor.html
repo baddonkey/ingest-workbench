@@ -56,13 +56,19 @@
       </nav>
     </header>
     @if(error() && !noteDialog.open){<p role="alert" class="error">{{error()}}</p>}@if(message()){<p role="status" class="workspace-message">{{message()}}</p>}
-    <div #editorLayout class="editor-layout" [style.--upper-pane-height]="upperPanePercent()+'%'">
+    <div #editorLayout class="editor-layout" [style.--upper-pane-height]="upperPanePercent()+'%'" [style.--navigator-pane-width]="navigatorPanePercent()+'%'">
       <div class="navigator-pane">
       <nav class="classification-pane" [attr.aria-label]="text('classificationNavigator')"><div class="pane-heading"><h4>{{text('classificationNavigator')}}</h4><button class="icon-button" [disabled]="busy() || !canEdit() || !!pendingCount() || !creationOptions().length" (click)="newObjectAction()" [attr.aria-label]="text('newObject')">+</button></div><div class="object-list" (keydown)="navigateList($event)">
         @for(node of visibleClassification();track node.navigation_key){<ng-container [ngTemplateOutlet]="objectButton" [ngTemplateOutletContext]="{$implicit:node,source:'classification'}"/>}
       </div></nav>
       <nav class="content-pane" aria-label="Metadata objects"><div class="navigator-tabs"><button class="secondary" (click)="setNavigator('hierarchy')" [attr.aria-pressed]="navigator()==='hierarchy'"><img src="/package-turbo/file-text.svg" alt="">{{text('hierarchy')}}</button><button class="secondary" (click)="setNavigator('inventory')" [attr.aria-pressed]="navigator()==='inventory'"><img src="/package-turbo/folder-open.svg" alt="">{{text('inventory')}}</button></div><div class="pane-heading"><h4>{{navigator()==='hierarchy' ? text('hierarchy') : text('inventory')}}</h4><label class="navigator-search"><input type="search" [attr.aria-label]="text('search')" [ngModel]="query()" (ngModelChange)="query.set($event)"></label><button class="icon-button" [disabled]="busy() || !canEdit() || !!pendingCount() || !creationOptions().length" (click)="newObjectAction()" [attr.aria-label]="text('newObject')">+</button></div>@if(navigator()==='hierarchy'){<div class="tree-heading"><span>{{text('titel')}}</span><span>{{text('aktenzeichen')}}</span><span>{{text('entstehungszeitraum')}}</span><span>{{text('erscheinungsform')}}</span></div>}<div class="object-list" (keydown)="navigateList($event)">@for(node of visibleObjects();track node.navigation_key){<ng-container [ngTemplateOutlet]="objectButton" [ngTemplateOutletContext]="{$implicit:node,columns:navigator()==='hierarchy',source:navigator()}"/>}</div></nav>
       </div>
+      <div class="workspace-vertical-splitter" role="separator" aria-orientation="vertical" aria-label="Resize navigator and editor" tabindex="0"
+        [attr.aria-valuemin]="22" [attr.aria-valuemax]="55" [attr.aria-valuenow]="navigatorPanePercent()"
+        [attr.aria-valuetext]="'Navigator width '+navigatorPanePercent()+' percent'"
+        (pointerdown)="startVerticalSplitterDrag($event)" (pointermove)="moveVerticalSplitter($event)"
+        (pointerup)="endVerticalSplitterDrag($event)" (pointercancel)="endVerticalSplitterDrag($event)"
+        (keydown)="verticalSplitterKeydown($event)"><span aria-hidden="true"></span></div>
       <section class="object-editor" [attr.aria-label]="text('selectedObject')">
         <dl class="sip-summary">
           <div><dt>{{text('ablieferungstyp')}}:</dt><dd>{{summary('ablieferung','ablieferungstyp')}}</dd></div>

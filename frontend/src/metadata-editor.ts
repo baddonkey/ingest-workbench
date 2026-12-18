@@ -113,6 +113,8 @@ export class MetadataEditor implements OnChanges,OnDestroy {
   private injector=inject(Injector);
   upperPanePercent=signal(60);
   private splitterDrag:{pointerId:number;startY:number;startPercent:number;height:number}|null=null;
+  navigatorPanePercent=signal(32);
+  private verticalSplitterDrag:{pointerId:number;startX:number;startPercent:number;width:number}|null=null;
   editorView=signal<'overview'|'metadata'|'statistics'|'validation'|'snapshot'>('overview');
   readonly overviewCollapsed=signal<Set<string>>(new Set());
   overviewNodes=computed(()=>{
@@ -202,6 +204,34 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     else if(event.key==='ArrowDown')this.upperPanePercent.update(value=>Math.min(80,value+step));
     else if(event.key==='Home')this.upperPanePercent.set(35);
     else if(event.key==='End')this.upperPanePercent.set(80);
+    else return;
+    event.preventDefault();
+  }
+  startVerticalSplitterDrag(event:PointerEvent){
+    if(event.button!==0)return;
+    const width=this.editorLayout()?.nativeElement.getBoundingClientRect().width||0;
+    if(width<=0)return;
+    this.verticalSplitterDrag={pointerId:event.pointerId,startX:event.clientX,startPercent:this.navigatorPanePercent(),width};
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+  moveVerticalSplitter(event:PointerEvent){
+    const drag=this.verticalSplitterDrag;
+    if(!drag || drag.pointerId!==event.pointerId)return;
+    this.navigatorPanePercent.set(Math.max(22,Math.min(55,drag.startPercent+(event.clientX-drag.startX)/drag.width*100)));
+  }
+  endVerticalSplitterDrag(event:PointerEvent){
+    if(this.verticalSplitterDrag?.pointerId!==event.pointerId)return;
+    this.verticalSplitterDrag=null;
+    const handle=event.currentTarget as HTMLElement;
+    if(handle.hasPointerCapture(event.pointerId))handle.releasePointerCapture(event.pointerId);
+  }
+  verticalSplitterKeydown(event:KeyboardEvent){
+    const step=event.shiftKey?5:1;
+    if(event.key==='ArrowLeft')this.navigatorPanePercent.update(value=>Math.max(22,value-step));
+    else if(event.key==='ArrowRight')this.navigatorPanePercent.update(value=>Math.min(55,value+step));
+    else if(event.key==='Home')this.navigatorPanePercent.set(22);
+    else if(event.key==='End')this.navigatorPanePercent.set(55);
     else return;
     event.preventDefault();
   }
