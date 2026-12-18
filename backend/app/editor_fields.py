@@ -139,11 +139,16 @@ def definition(item, info, depth=0, identity_version=2):
     if depth > 8:
         raise PackageError('Metadata form nesting limit exceeded')
     simple = info.simple(item.type)
+    multiline = info.is_multiline(item.type)
+    spellcheckable = info.is_spellcheckable(item.type)
     complex_type = info._complex.get(item.type)
     if complex_type is not None:
         extension = complex_type.find(XS+'simpleContent/'+XS+'extension')
         if extension is not None:
-            simple = info.simple(extension.get('base','').split(':')[-1])
+            base = extension.get('base','').split(':')[-1]
+            simple = info.simple(base)
+            multiline = info.is_multiline(base)
+            spellcheckable = info.is_spellcheckable(base)
     children = [definition(child,info,depth+1,identity_version) for child in info.elements(item.type)
                 if child.name not in STRUCTURAL]
     # A union such as date | gYear | 'keine Angabe' remains free text with hints.
@@ -152,7 +157,7 @@ def definition(item, info, depth=0, identity_version=2):
     return {'tag':item.name,'label':label(item.name),'type':item.type,'minimum':item.min_occurs,'identity_version':identity_version,
             'maximum':item.max_occurs,'choices':['true','false'] if simple.boolean else simple.enums,
             'choice_only':bool(simple.boolean or simple.enums) and not open_union,
-            'max_length':min(simple.max_length or 8000,8000),'children':children,
+            'max_length':min(simple.max_length or 8000,8000),'multiline':multiline,'spellcheckable':spellcheckable,'children':children,
             'attributes':[{'name':a.name,'required':a.required,'label':label(a.name)}
                           for a in info.attributes(item.type) if a.name not in ('id','schemaVersion')],
             'date':item.type in ('historischerZeitpunkt','historischerZeitraum','zeitpunkt','zeitraum','datumTypA','datumTypB')}

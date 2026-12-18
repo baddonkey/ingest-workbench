@@ -105,6 +105,41 @@ class SchemaInfo:
         self._collect(type_name, info, set())
         return info
 
+    def is_multiline(self, type_name: str) -> bool:
+        """Return the schema's long-text hint without treating it as validation."""
+        current = type_name
+        seen: set[str] = set()
+        while current and current not in seen:
+            seen.add(current)
+            if current in ("text3", "text4"):
+                return True
+            st = self._simple.get(current)
+            restriction = st.find(XS + "restriction") if st is not None else None
+            if restriction is None:
+                return False
+            current = _strip_prefix(restriction.get("base"))
+        return False
+
+    def is_spellcheckable(self, type_name: str) -> bool:
+        """Return true only for schema text fields intended for natural language."""
+        denied=('nummer','referenz','frist','id','checksum','pruef','algorithm','reihung','version','datum','zeit','status','kategorie','originalname','namedatei','nameordner')
+        if any(part in type_name.casefold() for part in denied):
+            return False
+        current=type_name;seen:set[str]=set()
+        while current and current not in seen:
+            seen.add(current)
+            if current in ('text1','text2','text3','text4','xs:string'):
+                return True
+            st=self._simple.get(current)
+            if st is None:return False
+            union=st.find(XS+'union')
+            if union is not None:return False
+            restriction=st.find(XS+'restriction')
+            if restriction is None:return False
+            if restriction.find(XS+'pattern') is not None:return False
+            current=_strip_prefix(restriction.get('base'))
+        return False
+
     def _collect(self, type_name: str, info: SimpleInfo, seen: set) -> None:
         if type_name in seen:
             return

@@ -2,7 +2,7 @@ export interface MetadataRow {id:string;text:string;attributes:Record<string,str
 export interface PreparationNote {id:string;node_id:string;text:string;purpose:'internal'|'description-candidate';created:string;created_by:string;updated:string;updated_by:string;revision:number}
 export interface ReorderGroup {parent_id:string;child_kind:string;children:{id:string;source_id:string;title:string}[]}
 export interface CreationOption {parent_id:string;child_kind:string;maximum:number;fields:MetadataField[]}
-export interface MetadataField {id?:string;tag:string;label:string;type:string;minimum:number;maximum:number|null;choices:string[];choice_only:boolean;max_length:number;children:MetadataField[];attributes:{name:string;label:string;required:boolean}[];date:boolean;editable?:boolean;values?:MetadataRow[]}
+export interface MetadataField {id?:string;tag:string;label:string;type:string;minimum:number;maximum:number|null;choices:string[];choice_only:boolean;max_length:number;multiline:boolean;spellcheckable:boolean;children:MetadataField[];attributes:{name:string;label:string;required:boolean}[];date:boolean;editable?:boolean;values?:MetadataRow[]}
 export interface MetadataObject {id:string;kind:string;label:string;title:string;path:string;source_id:string|null;depth:number;fields:MetadataField[]}
 export type MetadataNavigator = 'classification'|'hierarchy'|'inventory';
 export interface MetadataNavigationRow {key:string;object_id:string;parent_key:string|null;depth:number}

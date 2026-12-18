@@ -1,10 +1,8 @@
-<section class="metadata-workspace" aria-label="Versioned metadata editor" (contextmenu)="workspaceContext($event)">
+<section class="metadata-workspace" [attr.spellcheck]="spellcheck() && !applicationSpellcheck()" [attr.lang]="spellLanguage()" aria-label="Versioned metadata editor" (document:click)="closeSpellIssues()" (contextmenu)="workspaceContext($event)">
   @if(document();as doc){
     <header class="workspace-chrome">
       <nav class="menubar" [attr.aria-label]="text('menuBar')">
         <details #packageMenu><summary>{{text('packageMenu')}}</summary><div class="menu">
-          <button disabled [title]="text('creationUnavailable')">{{text('newPackage')}}</button>
-          <button (click)="packageMenu.open=false;close.emit()" [disabled]="busy()"><img src="/package-turbo/folder-open.svg" alt="">{{text('openPackage')}}</button>
           <button (click)="packageMenu.open=false;downloadWorking()"><img src="/package-turbo/file-text.svg" alt="">{{text('downloadMetadata')}}</button>
           <button (click)="packageMenu.open=false;downloadWorkingSip()"><img src="/package-turbo/download.svg" alt="">{{text('downloadWorkingSip')}}</button>
           <button (click)="packageMenu.open=false;sourceDownload.emit('original')"><img src="/package-turbo/download.svg" alt="">{{text('downloadOriginal')}}</button>
@@ -30,17 +28,17 @@
           <button (click)="extrasMenu.open=false;downloadWorking()"><img src="/package-turbo/file-text.svg" alt="">{{text('downloadMetadata')}}</button>
           <button (click)="extrasMenu.open=false;showHistory()"><img src="/package-turbo/clock.svg" alt="">{{text('history')}}</button>
         </div></details>
-        <details #helpMenu><summary>{{text('helpMenu')}}</summary><div class="menu"><button (click)="helpMenu.open=false;about.emit()">{{text('about')}}</button><a href="https://github.com/baddonkey/package-turbo-web/blob/661334909b481d42e9a1a4dc736d1393df8ebe92/docs/manual/user-manual.md" target="_blank" rel="noopener">{{text('referenceManual')}}</a><span>{{text('gate')}}</span></div></details>
+        <details #helpMenu><summary>{{text('helpMenu')}}</summary><div class="menu"><button (click)="helpMenu.open=false;about.emit()">{{text('about')}}</button><span>{{text('gate')}}</span></div></details>
       </nav>
       <div class="workspace-identity"><button class="workspace-brand" (click)="chooseEditor('overview')"><img src="/package-turbo/package-turbo.svg" alt=""><span><strong>Ingest Packager</strong><small>eCH-0160 SIP workspace</small></span></button><span class="package-name">{{displayName()}}@if(originalUploadName()){ <small [title]="originalFilename()">· Original upload: {{originalUploadName()}}</small>}</span>
         @if(!canEdit()){<span class="read-only">{{text('readonly')}}</span>}
         @if(kostEnabled()){<span class="kost-top-status" role="status" aria-live="off"><span>Advisory</span><span>Received SIP</span><strong>{{kostStatuses()['received'] || text('kostNotRun')}}</strong></span>}
         <label class="workspace-language">{{text('language')}}<select [ngModel]="language()" (ngModelChange)="language.set($event)"><option value="de">DE</option><option value="en">EN</option><option value="fr">FR</option><option value="it">IT</option></select></label>
+        <label class="workspace-spellcheck"><input type="checkbox" [ngModel]="spellcheck()" (ngModelChange)="setSpellcheck($event)">{{text('spellChecking')}}</label>
+        @if(spellIssueCount();as issueCount){<details #spellIssuesDetails class="workspace-spell-issues" (click)="$event.stopPropagation()"><summary>{{issueCount}} {{text('spellcheckIssues')}}</summary><div class="workspace-spell-issue-list">@for(issue of spellIssues();track $index){<div>{{issue.field}}: <u>{{issue.word}}</u> · {{issue.message}}@if(issue.replacements.length){ <small>({{issue.replacements.slice(0,3).join(', ')}})</small>}<button type="button" (click)="addSpellWord(issue)">{{text('spellcheckAddWord')}}</button></div>}</div></details>}
         <label class="quick-search"><input type="search" [attr.aria-label]="text('workspaceSearch')" [placeholder]="text('workspaceSearch')" [ngModel]="search()" (ngModelChange)="search.set($event);setTool('search')"><img src="/package-turbo/search.svg" alt=""></label>
       </div>
       <nav class="reference-toolbar" [attr.aria-label]="text('packageActions')">
-        <button disabled [title]="text('creationUnavailable')"><img src="/package-turbo/file-plus.svg" alt="">{{text('newPackage')}}</button>
-        <button (click)="close.emit()" [disabled]="busy()"><img src="/package-turbo/folder-open.svg" alt="">{{text('openPackage')}}</button>
         <button (click)="openKostValidation()"><img src="/package-turbo/shield-check.svg" alt="">{{text('validationHelp')}}</button>
         @if(selectedObject();as current){@if(current.kind==='datei' && current.source_id){<button (click)="previewFile.emit({id:current.source_id,language:language()})" [disabled]="busy()">{{text('previewOriginal')}}</button>
           @if(doc.content_files[current.id]){<button (click)="startContent(current,'rename')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('rename')}}</button><button (click)="startContent(current,'replace')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('contentReplace')}}</button>}
@@ -91,7 +89,7 @@
               <h3 class="record-heading-row">@if(editorView()==='overview'){<button type="button" class="record-toggle" (click)="toggleOverviewRecord(node.id)" [attr.aria-expanded]="!overviewCollapsed().has(node.id)" [attr.aria-label]="(overviewCollapsed().has(node.id) ? text('unfold') : text('fold'))+': '+text(node.kind,node.label)">{{overviewCollapsed().has(node.id) ? '▸' : '▾'}}</button>}<button type="button" class="record-heading" [attr.data-object-id]="editorView()==='overview' ? node.id : null" (click)="editorView()==='overview' ? toggleOverviewRecord(node.id) : select(node.id)">{{text(node.kind,node.label)}}@if(node.kind!=='ablieferung' && node.kind!=='paket'){<ng-container> – {{node.title}}</ng-container>}</button></h3>
               <div class="record-body" [hidden]="editorView()==='overview' && overviewCollapsed().has(node.id)">@if(kostPath(node);as filePath){<archive-kost-file-findings [report]="kostReport()" [path]="filePath" [inputSha256]="assessmentSha256()" [preparedId]="assessmentPreparedId()"/>}
               <div class="field-group">
-                @for(field of displayFields(node);track field.id){@if(!afterSecondaryToggle(field,node)){<section class="working-field" [hidden]="node.kind!=='ablieferung' && !secondary() && !primary(field,node)" [attr.data-field-tag]="field.tag" [class.dirty]="drafts().has(field.id!)" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
+                @for(field of displayFields(node);track field.id){@if(!afterSecondaryToggle(field,node)){<section class="working-field" [hidden]="node.kind!=='ablieferung' && !secondary() && !primary(field,node)" [attr.data-field-tag]="field.tag" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
                   <div class="field-heading"><label>{{text(field.tag,field.label)}} @if(field.minimum){<span class="required" [title]="text('required')">*</span>}</label></div>
                   <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="busy() || structurePending() || !canEdit() || !field.editable" (changed)="stage(field,$event)"/>
                   </div>
@@ -105,7 +103,7 @@
                       <div class="field-input"><input id="package-schema-version" class="package-schema-version" [value]="doc.schema_version" disabled></div>
                     </section>
                   }
-                  <section class="working-field" [hidden]="!secondary()" [attr.data-field-tag]="field.tag" [class.indented-secondary]="node.kind==='ablieferung' || node.kind==='paket'" [class.dirty]="drafts().has(field.id!)" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
+                  <section class="working-field" [hidden]="!secondary()" [attr.data-field-tag]="field.tag" [class.indented-secondary]="node.kind==='ablieferung' || node.kind==='paket'" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
                     <div class="field-heading"><label>{{text(field.tag==='eigenschaft' ? 'fileProperties' : field.tag,field.label)}} @if(field.minimum){<span class="required" [title]="text('required')">*</span>}</label></div>
                     <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="busy() || structurePending() || !canEdit() || !field.editable" (changed)="stage(field,$event)"/></div>
                   </section>
@@ -581,7 +579,7 @@
       @if(bulkDraft();as draft){<form (ngSubmit)="previewBulk()">
         <p>{{text('bulkScope')}}</p><p>{{draft.nodeIds.length}} {{text('bulkMatchingObjects')}} · <span class="mono">{{doc.state.head || text('searchReceivedVersion')}} · {{doc.state.metadata_sha256}}</span></p>
         <label>{{text('searchMetadata')}}<select name="bulkField" [ngModel]="draft.fieldTag" (ngModelChange)="updateBulk('fieldTag',$event)" [disabled]="busy()">@for(field of bulkFields();track field.tag){<option [value]="field.tag">{{text(field.tag,field.label)}}</option>}</select></label>
-        <label>{{text('bulkValue')}}@if(bulkField()?.choice_only){<select name="bulkValue" [ngModel]="draft.value" (ngModelChange)="updateBulk('value',$event)" [disabled]="busy()"><option value=""></option>@for(choice of bulkField()?.choices;track choice){<option [value]="choice">{{choice}}</option>}</select>}@else{<textarea name="bulkValue" rows="2" [maxlength]="bulkField()?.max_length || 8000" [ngModel]="draft.value" (ngModelChange)="updateBulk('value',$event)" [disabled]="busy()"></textarea>}</label>
+        <label>{{text('bulkValue')}}@if(bulkField()?.choice_only){<select name="bulkValue" [ngModel]="draft.value" (ngModelChange)="updateBulk('value',$event)" [disabled]="busy()"><option value=""></option>@for(choice of bulkField()?.choices;track choice){<option [value]="choice">{{choice}}</option>}</select>}@else{@if(bulkField()?.multiline || (bulkField()?.max_length || 0)>200){<textarea name="bulkValue" class="multiline" rows="3" [maxlength]="bulkField()?.max_length || 8000" [ngModel]="draft.value" (ngModelChange)="updateBulk('value',$event)" [disabled]="busy()"></textarea>}@else{<input name="bulkValue" type="text" [maxlength]="bulkField()?.max_length || 8000" [ngModel]="draft.value" (ngModelChange)="updateBulk('value',$event)" [disabled]="busy()">}}</label>
         <label>{{text('context')}}<input name="bulkReason" [(ngModel)]="reason" maxlength="2000" [disabled]="busy()" required></label>
         @if(error()){<p role="alert" class="error">{{error()}}</p>}
         <div class="editor-actions"><button type="submit" class="secondary" [disabled]="busy() || !reason.trim()">{{text('bulkPreview')}}</button><button type="button" class="secondary" (click)="closeBulk()" [disabled]="busy()">{{text('cancelSave')}}</button></div>

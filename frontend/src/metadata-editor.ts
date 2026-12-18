@@ -4,6 +4,7 @@ import {FormsModule} from '@angular/forms';
 import {ArchiveApi} from './archive-api';
 import {KEYCLOAK} from './identity';
 import {MetadataFieldEditor} from './metadata-field';
+import {SpellcheckState} from './spellcheck-state';
 import {ContentChange,MetadataField,MetadataFieldChange,MetadataObject,MetadataRow,MetadataWorkspace,MetadataOperation,PreparedInput,PreparedSelection,PreparationNote,ReorderGroup,CreationOption,MetadataNavigator,MetadataTreeObject,MetadataSample,SipValidationReport} from './metadata-editor.types';
 import {EditorLanguage,editorText} from './metadata-editor.locale';
 import {ContextMenu,ContextMenuState,ContextCommand} from './context-menu';
@@ -14,9 +15,9 @@ import {metadataTimeline} from './metadata-timeline';
 import {metadataClosurePeriods} from './metadata-closure-periods';
 import {metadataFilingStatistics} from './metadata-filing-statistics';
 import {metadataDetailStatistics} from './metadata-detail-statistics';
+import {SpellLanguage,loadPreference,savePreference} from './user-preferences';
 
 type ValidationChecks = 'internal'|'kost'|'both';
-
 @Component({selector:'archive-metadata-editor',standalone:true,imports:[CommonModule,FormsModule,MetadataFieldEditor,ContextMenu,KostValidation,KostFileFindings],templateUrl:'./metadata-editor.html',styleUrls:['./metadata-editor.css','./validation-findings.css']})
 export class MetadataEditor implements OnChanges,OnDestroy {
   transferId=input.required<string>();sipId=input.required<string>();revision=input.required<number>();
@@ -391,7 +392,13 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     {label:this.text('downloadPrepared'),icon:'download',run:()=>void this.downloadPrepared(record,'zip')},
     {label:this.text('evidence'),icon:'download',run:()=>void this.downloadPrepared(record,'evidence')}]);}
   private api=inject(ArchiveApi);private identity=inject(KEYCLOAK);
-  document=signal<MetadataWorkspace|null>(null);selected=signal('');language=signal<EditorLanguage>('en');
+  private spellState=inject(SpellcheckState);
+  spellIssuesDetails=viewChild<ElementRef<HTMLDetailsElement>>('spellIssuesDetails');
+  document=signal<MetadataWorkspace|null>(null);selected=signal('');language=signal<EditorLanguage>(loadPreference(this.identity,'language','en'));spellLanguage=signal<SpellLanguage>(loadPreference(this.identity,'spellLanguage','de-CH'));spellcheck=signal(loadPreference(this.identity,'spellcheck',true));applicationSpellcheck=signal(false);
+  spellIssueCount(){return this.spellState.count();}
+  spellIssues(){return this.spellState.all();}
+  async addSpellWord(issue:{key:string;word:string}){try{await this.api.request('/api/spellcheck/dictionary',{method:'POST',body:JSON.stringify({word:issue.word,language:this.spellLanguage()})});this.spellState.ignore(issue.key);this.spellState.recheck();this.spellIssuesDetails()?.nativeElement.removeAttribute('open');}catch{}}
+  closeSpellIssues(){this.spellIssuesDetails()?.nativeElement.removeAttribute('open');}
   query=signal('');busy=signal(false);error=signal('');message=signal('');
   navigator=signal<'hierarchy'|'inventory'>('hierarchy');
   tool=signal<'history'|'changes'|'search'|'notes'|'hierarchy'|'sample'|'kost'>('sample');
@@ -784,12 +791,15 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     });
   }
   text(key:string,fallback?:string){return editorText(key,this.language(),fallback);}
+  setSpellcheck(enabled:boolean){this.spellcheck.set(enabled);savePreference(this.identity,'spellcheck',enabled);}
+  async loadSpellcheckStatus(){try{this.applicationSpellcheck.set((await this.api.request<{enabled:boolean}>('/api/spellcheck/status')).enabled);this.spellState.recheck();}catch{this.applicationSpellcheck.set(false);}}
   canEdit(){return this.identity.hasRealmRole('archive-operator');}
   base(){return '/api/transfers/'+this.transferId()+'/sips/'+this.sipId()+'/preparation';}
   ngOnChanges(changes:SimpleChanges){
     const key=this.transferId()+':'+this.sipId();
     if(key!==this.activeKey){
       this.activeKey=key;this.contentDraft.set(null);this.contentDialog()?.nativeElement.close();this.notesOwner.set(null);this.selected.set('');this.collapsed.set(new Set());this.reason='';this.comparison.set(null);this.resetSearchFilters();this.sampleSelection.set('');void this.load();
+      void this.loadSpellcheckStatus();
     }
     else if(changes['revision'] && this.document() && this.revision()!==this.document()!.revision && !this.busy() && !this.pendingCount())void this.load();
   }
@@ -800,7 +810,7 @@ export class MetadataEditor implements OnChanges,OnDestroy {
     try{
       const doc=await this.api.request<MetadataWorkspace>(this.base());
       if(generation!==this.generation)return;
-      this.document.set(doc);this.retry=null;this.freezeRetry=null;
+      this.document.set(doc);this.retry=null;this.freezeRetry=null;this.spellState.recheck();
       if(!doc.nodes.some(n=>n.id===this.selected()))this.selected.set((doc.nodes.find(n=>n.kind==='ablieferung')||doc.nodes[0])?.id||'');
     }catch(error){if(generation===this.generation)this.error.set(error instanceof Error?error.message:'Metadata workspace could not be loaded');}
   }

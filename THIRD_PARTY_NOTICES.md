@@ -137,6 +137,20 @@ Kerberos and LDAP libraries. Their individual notices and redistribution
 obligations have not been independently inventoried here and need review
 before distributing that image.
 
+## Server-side spell checking
+
+The Podman `spellcheck` service uses the community
+[`collabora/languagetool:6.8`](https://hub.docker.com/r/collabora/languagetool)
+image. It contains the LanguageTool core and HTTP server, which are licensed
+under the GNU Lesser General Public License, version 2.1 or later (LGPL-2.1-or-later).
+The source project and license are available at
+[`languagetool-org/languagetool`](https://github.com/languagetool-org/languagetool).
+The local license reference is retained in
+[`backend/licenses/languagetool-LGPL-2.1.txt`](backend/licenses/languagetool-LGPL-2.1.txt).
+The image may also contain language data and other dependencies with separate
+copyright and license terms; the upstream image and LanguageTool distribution
+notices must be retained when redistributing the image.
+
 ## Schemas, sample data and external services
 
 Sources and SHA-256 hashes for the eCH-0160 schema bundles, reference SIP,

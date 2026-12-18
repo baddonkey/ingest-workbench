@@ -16,7 +16,7 @@ from .bridge import router as bridge_router
 ROOT=Path(__file__).resolve().parents[2]
 service=Service(Path(os.getenv('DATA_DIR',str(ROOT/'var'))),Path(os.getenv('SCHEMA_DIR',str(ROOT/'schemas'))),database_url=os.getenv('DATABASE_URL'))
 app=FastAPI(title='Ingest Workbench',version='0.0.1',description='Reference implementation. AIP candidates only; external acceptance gates remain closed.')
-app.add_middleware(CORSMiddleware,allow_origins=['http://localhost:4200'],allow_credentials=False,allow_methods=['GET','POST'],allow_headers=['Authorization','Content-Type'])
+app.add_middleware(CORSMiddleware,allow_origins=['http://localhost:4200'],allow_credentials=False,allow_methods=['GET','POST','DELETE'],allow_headers=['Authorization','Content-Type'])
 app.include_router(bridge_router)
 
 @app.get('/api/public-config')
@@ -129,9 +129,37 @@ class FreezeInput(Revision):
     source_sha256:str=Field(pattern='^[0-9a-f]{64}$')
     operation_id:str=Field(min_length=1,max_length=100)
     reason:str=Field(min_length=1,max_length=2000)
+class SpellcheckInput(Model):
+    text:str=Field(max_length=8000)
+    language:Literal['de','de-CH','en','fr','it']='de-CH'
+class SpellDictionaryInput(Model):
+    word:str=Field(min_length=1,max_length=200)
+    language:Literal['de','de-CH','en','fr','it']='de-CH'
 
 @app.get('/health')
 def health(): return {'status':'ok','mode':'reference','finalization_enabled':False}
+@app.post('/api/spellcheck')
+def spellcheck(data:SpellcheckInput,u:Principal=Depends(require('archive-reader'))):
+    from .spellcheck import check
+    from .spellcheck_dictionary import SpellDictionary
+    dictionary=SpellDictionary(service.data/'spellcheck.sqlite')
+    return check(data.text,data.language,dictionary.words(u.tenant,u.sub,data.language))
+@app.post('/api/spellcheck/dictionary',status_code=204)
+def add_spellcheck_word(data:SpellDictionaryInput,u:Principal=Depends(require('archive-reader'))):
+    from .spellcheck_dictionary import SpellDictionary
+    SpellDictionary(service.data/'spellcheck.sqlite').add(u.tenant,u.sub,data.language,data.word)
+@app.get('/api/spellcheck/dictionary')
+def spellcheck_dictionary(u:Principal=Depends(require('archive-reader'))):
+    from .spellcheck_dictionary import SpellDictionary
+    return SpellDictionary(service.data/'spellcheck.sqlite').entries(u.tenant,u.sub)
+@app.delete('/api/spellcheck/dictionary',status_code=204)
+def remove_spellcheck_word(data:SpellDictionaryInput,u:Principal=Depends(require('archive-reader'))):
+    from .spellcheck_dictionary import SpellDictionary
+    SpellDictionary(service.data/'spellcheck.sqlite').remove(u.tenant,u.sub,data.language,data.word)
+@app.get('/api/spellcheck/status')
+def spellcheck_status(u:Principal=Depends(require('archive-reader'))):
+    from .spellcheck import enabled
+    return {'enabled':enabled()}
 @app.get('/ready')
 def ready():
     from .readiness import check

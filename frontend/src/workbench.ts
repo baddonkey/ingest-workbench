@@ -7,6 +7,7 @@ import { PackageHandler } from './package-handler';
 import { PreparedArrangement } from './prepared-arrangement';
 import { PreparedSelection } from './metadata-editor.types';
 import {version} from '../package.json';
+import {PreferenceLanguage,SpellLanguage,loadPreference,savePreference} from './user-preferences';
 export { KEYCLOAK } from './identity';
 
 interface Unit {id:string;title:string;files:string[];metadata_xml:string}
@@ -20,6 +21,7 @@ interface BridgeParent {id:string;reference_code:string;title:Record<string,stri
 interface BridgePreview {preview:unknown;preview_token:string}
 interface BridgeJob {id:string;status:string;error_code?:string|null;created_records?:number;uploaded_objects?:number}
 interface BridgeSubmission {job:BridgeJob;reused:boolean}
+interface DictionaryEntry {language:SpellLanguage;word:string}
 
 @Component({selector:'archive-app',standalone:true,imports:[CommonModule,FormsModule,PackageHandler,PreparedArrangement],template:`
 <div class="shell" [class.sidebar-open]="sidebarOpen()">
@@ -35,13 +37,15 @@ interface BridgeSubmission {job:BridgeJob;reused:boolean}
       </dl>
       <button class="about-link quiet" (click)="aboutDialog.showModal()">About</button>
       <div class="aside-note"><p>eCH-0160 · OAIS<br>Python API / Angular</p></div>
-      <div class="sidebar-account"><span class="sidebar-user">{{userName}}</span><button class="quiet" (click)="logout()" [disabled]="arrangementWorking || handlerWorking">Sign out</button></div>
+      <div class="sidebar-account"><span class="sidebar-user">{{userName}}</span><button class="quiet" (click)="openProfile()" [disabled]="arrangementWorking || handlerWorking">Profile</button><button class="quiet" (click)="logout()" [disabled]="arrangementWorking || handlerWorking">Sign out</button></div>
     </div>
     <button class="sidebar-close quiet" (click)="sidebarOpen.set(false)" aria-label="Close navigation">×</button>
   </aside>
   <main [class.package-focus]="tab==='handler'"><header><button class="mobile-nav-toggle quiet" (click)="sidebarOpen.set(!sidebarOpen())" [attr.aria-expanded]="sidebarOpen()" aria-label="Open navigation">☰</button></header>
     @if(error()){<div role="alert" class="error">{{error()}}</div>}
-    @if(!workspaceOpen()){
+    @if(profileOpen()){
+      <section class="card profile-page" aria-labelledby="profile-heading"><div class="overview-heading"><div><div class="eyebrow">ACCOUNT</div><h1 id="profile-heading">Profile and defaults</h1><p>Settings for {{userName}}. These defaults are stored for your signed-in account in this browser.</p></div><button class="quiet" (click)="backToTransfers()">Back to transfers</button></div><div class="profile-settings"><label>UI language<select [ngModel]="defaultLanguage()" (ngModelChange)="setDefaultLanguage($event)"><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option></select></label><label>Spell-checking language<select [ngModel]="spellLanguageDefault()" (ngModelChange)="setSpellLanguageDefault($event)"><option value="de-CH">Deutsch (Schweiz)</option><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option></select></label><label class="profile-checkbox"><input type="checkbox" [ngModel]="spellcheckDefault()" (ngModelChange)="setSpellcheckDefault($event)"> Spell checking</label></div><p class="help">The UI language and spell-checking language are independent. Package metadata does not currently provide a language indicator, so spell-checking is controlled explicitly here.</p><h2>Personal dictionary</h2><p class="help">Words added during spell checking are stored per language for your account.</p>@if(dictionaryLoading()){<p role="status">Loading dictionary…</p>}@else{@for(entry of dictionaryEntries();track entry.language+'-'+entry.word){<div class="dictionary-entry"><span><b>{{entry.word}}</b> <small>{{entry.language}}</small></span><button class="quiet" type="button" (click)="removeDictionaryEntry(entry)">Remove</button></div>}@empty{<p class="help">No personal dictionary entries.</p>}}</section>
+    }@else if(!workspaceOpen()){
       <section class="card transfers transfers-overview" aria-labelledby="transfers-heading">
         <div class="overview-heading"><div><div class="eyebrow">WORKSPACE</div><h1 id="transfers-heading">Transfers</h1><p>Find a transfer to continue preparing your archival packages.</p></div><button class="quiet" (click)="refresh()" [disabled]="busy()">Refresh</button></div>
         <div class="overview-toolbar">
@@ -130,7 +134,9 @@ export class AppComponent {
     });
   }
   transfers=signal<Transfer[]>([]);current=signal<Transfer|null>(null);busy=signal(false);error=signal('');
-  workspaceOpen=signal(false);search=signal('');
+  workspaceOpen=signal(false);profileOpen=signal(false);search=signal('');
+  defaultLanguage=signal<PreferenceLanguage>(loadPreference(this.kc,'language','en'));spellLanguageDefault=signal<SpellLanguage>(loadPreference(this.kc,'spellLanguage','de-CH'));spellcheckDefault=signal(loadPreference(this.kc,'spellcheck',true));
+  dictionaryEntries=signal<DictionaryEntry[]>([]);dictionaryLoading=signal(false);
   totalTransfers=signal(0);matchedTransfers=signal(0);nextOffset=signal<number|null>(0);
   pageLoading=signal(false);pageError=signal('');
   sortKey=signal<TransferSort|null>(null);sortDirection=signal<'ascending'|'descending'>('ascending');
@@ -163,6 +169,12 @@ export class AppComponent {
   sipRoot(s:Sip){const suffix='/header/metadata.xml',path=s.metadata_path;return path?.endsWith(suffix)?path.slice(0,-suffix.length):null;}
   sidebarOpen=signal(false);
   get userName(){return this.kc.tokenParsed?.['preferred_username'] || 'Archivist';}
+  openProfile(){if(this.workspaceOpen() && !this.canLeaveHandler())return;this.stopBridgeStatus();this.profileOpen.set(true);this.workspaceOpen.set(false);this.sidebarOpen.set(false);void this.loadDictionary();}
+  async loadDictionary(){this.dictionaryLoading.set(true);try{this.dictionaryEntries.set(await this.request<DictionaryEntry[]>('/api/spellcheck/dictionary'));}catch(e){this.error.set(e instanceof Error?e.message:'Could not load personal dictionary');}finally{this.dictionaryLoading.set(false);}}
+  async removeDictionaryEntry(entry:DictionaryEntry){try{await this.request('/api/spellcheck/dictionary',{method:'DELETE',body:JSON.stringify(entry)});this.dictionaryEntries.update(entries=>entries.filter(item=>item.language!==entry.language||item.word!==entry.word));}catch(e){this.error.set(e instanceof Error?e.message:'Could not remove dictionary entry');}}
+  setDefaultLanguage(language:PreferenceLanguage){this.defaultLanguage.set(language);savePreference(this.kc,'language',language);}
+  setSpellLanguageDefault(language:SpellLanguage){this.spellLanguageDefault.set(language);savePreference(this.kc,'spellLanguage',language);}
+  setSpellcheckDefault(enabled:boolean){this.spellcheckDefault.set(enabled);savePreference(this.kc,'spellcheck',enabled);}
   constructor(){this.destroyRef.onDestroy(()=>this.stopBridgeStatus());void this.refresh();}
   canLeaveHandler(){
     if(this.arrangementWorking){this.error.set('Wait for the preparation review decision to finish before leaving.');return false;}
@@ -172,7 +184,7 @@ export class AppComponent {
     this.handlerPending=0;return true;
   }
   setTab(next:string){if(next!==this.tab && (this.tab==='handler'||this.arrangementWorking) && !this.canLeaveHandler())return false;if(next!==this.tab && this.tab==='outputs'){this.stopBridgeStatus();this.bridgeOutput='';}this.tab=next;return true;}
-  backToTransfers(){if(this.workspaceOpen() && (this.tab==='handler'||this.arrangementWorking) && !this.canLeaveHandler())return;const wasOpen=this.workspaceOpen();this.stopBridgeStatus();this.bridgeOutput='';this.current.set(null);this.tab='overview';this.workspaceOpen.set(false);this.sidebarOpen.set(false);this.file=null;this.error.set('');if(wasOpen)void this.reloadTransfers();}
+  backToTransfers(){if(this.workspaceOpen() && (this.tab==='handler'||this.arrangementWorking) && !this.canLeaveHandler())return;const wasOpen=this.workspaceOpen();this.stopBridgeStatus();this.bridgeOutput='';this.current.set(null);this.tab='overview';this.profileOpen.set(false);this.workspaceOpen.set(false);this.sidebarOpen.set(false);this.file=null;this.error.set('');if(wasOpen)void this.reloadTransfers();}
   openTransfer(t:Transfer){this.stopBridgeStatus();this.preparedSelection=null;this.bridgeOutput='';this.bridgePreview=null;this.bridgeJob.set(null);this.select(t);this.tab='overview';this.workspaceOpen.set(true);this.sidebarOpen.set(false);}
   logout(){if(this.canLeaveHandler())void this.kc.logout({redirectUri:window.location.origin+'/'});}
   async request<T>(path:string,options:RequestInit={}):Promise<T>{

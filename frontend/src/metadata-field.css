@@ -12,4 +12,11 @@ dialog button{min-height:24px;font:inherit;font-size:12px;padding:2px 8px}
 .property-add{display:block;width:100%}
 .property-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
 .property-save{border-color:var(--accent);background:var(--tab-active)}
+.spell-editor{display:block;position:relative;width:100%;min-width:0}
+.spell-overlay{position:absolute;inset:0;z-index:0;padding:2px 4px;overflow:hidden;white-space:pre;color:inherit;pointer-events:none;font:inherit;line-height:18px}
+.spell-editor:has(textarea){min-height:60px}
+.spell-editor:has(textarea) .spell-overlay{white-space:pre-wrap;overflow:hidden}
+.spell-input{position:relative;z-index:1}
+.has-spell-errors .spell-input{color:transparent;caret-color:var(--ink,#173b36);background:transparent}
+.spell-underline{text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:#b44b3b;text-decoration-thickness:1px}
 @media(max-width:600px){.additional-data{flex-wrap:wrap}.additional-data .additional-summary{flex-basis:100%}}

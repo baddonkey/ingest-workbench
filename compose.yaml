@@ -42,6 +42,8 @@ services:
       DATA_DIR: /data
       SCHEMA_DIR: /application/schemas
       AIP_REQUIRE_INDEPENDENT_REVIEW: ${AIP_REQUIRE_INDEPENDENT_REVIEW:-false}
+      SPELLCHECK_URL: ${SPELLCHECK_URL:-http://spellcheck:8010}
+      SPELLCHECK_IGNORED_WORDS: ${SPELLCHECK_IGNORED_WORDS:-Grossrat}
       DATABASE_URL: ${POSTGRES_API_DATABASE_URL:-postgresql+psycopg://archive_dev:postgres-local-only@postgres:5432/archive_dev}
     ports: ["127.0.0.1:${POSTGRES_API_PORT:-8001}:8000"]
     volumes:
@@ -53,13 +55,24 @@ services:
         read_only: true
         bind:
           selinux: z
-    depends_on: [postgres]
+    depends_on: [postgres, spellcheck]
     networks: [default, mor-oais]
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
       interval: 30s
       timeout: 5s
       start_period: 20s
+      retries: 3
+  spellcheck:
+    image: docker.io/collabora/languagetool:6.8
+    restart: unless-stopped
+    ports: ["127.0.0.1:8010:8010"]
+    networks: [default]
+    healthcheck:
+      test: [CMD-SHELL, wget -q -O /dev/null http://127.0.0.1:8010/v2/languages]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
       retries: 3
   api:
     image: localhost/ingest-workbench-api:latest
@@ -77,6 +90,8 @@ services:
       DATA_DIR: /data
       SCHEMA_DIR: /application/schemas
       AIP_REQUIRE_INDEPENDENT_REVIEW: ${AIP_REQUIRE_INDEPENDENT_REVIEW:-false}
+      SPELLCHECK_URL: ${SPELLCHECK_URL:-http://spellcheck:8010}
+      SPELLCHECK_IGNORED_WORDS: ${SPELLCHECK_IGNORED_WORDS:-Grossrat}
     ports: ["127.0.0.1:8000:8000"]
     volumes:
       - archive-data:/data
@@ -88,6 +103,7 @@ services:
         bind:
           selinux: z
     networks: [default, mor-oais]
+    depends_on: [spellcheck]
   kost-worker:
     image: localhost/ingest-workbench-api:latest
     command: [python, -m, app.kost_worker]

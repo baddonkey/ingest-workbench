@@ -1,0 +1,17 @@
+LanguageTool core and server
+
+Copyright © LanguageTool contributors.
+
+LanguageTool core is licensed under the GNU Lesser General Public License,
+version 2.1 or any later version (LGPL-2.1-or-later).
+
+The authoritative license text is available from the Free Software Foundation:
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
+
+Source code and project notices:
+https://github.com/languagetool-org/languagetool
+
+This reference is included with Ingest Workbench to identify the license and
+source of the server-side LanguageTool component. The LanguageTool distribution
+and container image may include additional language resources and dependencies
+under separate licenses; their upstream notices apply.

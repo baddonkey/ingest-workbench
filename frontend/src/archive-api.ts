@@ -20,7 +20,9 @@ export class ArchiveApi {
   }
 
   async request<T>(path: string, options: RequestInit = {}): Promise<T> {
-    return (await this.response(path, options)).json() as Promise<T>;
+    const response = await this.response(path, options);
+    if (response.status === 204) return undefined as T;
+    return response.json() as Promise<T>;
   }
 
   async download(path: string, filename: string): Promise<void> {
