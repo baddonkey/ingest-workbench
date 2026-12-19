@@ -53,14 +53,14 @@ class Service:
         data=(self.data/'blobs'/digest).read_bytes()
         if sha(data)!=digest: raise PackageError('Stored blob checksum mismatch')
         return data
-    def upload(self,ident,tenant,actor,revision,profile,data,filename=None):
+    def upload(self,ident,tenant,actor,revision,profile,data,filename=None,*,draft_title=None):
         if filename is not None and (not filename or len(filename)>255 or filename in ('.','..')
                 or any(character in '/\\' or ord(character)<32 or ord(character)==127 for character in filename)):
             raise PackageError('Upload filename must be a plain filename without paths or control characters')
         b=self.get(ident,tenant)
         if b['revision']!=revision: raise Conflict('Stale revision')
         if b['state'] not in ('RECEIVED','INSPECTED'): raise Conflict('Create a new transfer revision after planning')
-        try: report=inspect(data,profile,self.schemas)
+        try: report=inspect(data,profile,self.schemas,allow_empty=draft_title is not None)
         except (PackageError,ET.XMLSchemaError) as exc:
             event(b,'validation',actor,{'profile':profile,'input_sha256':sha(data),'error':str(exc)},'failure')
             self.store.save(b,revision);raise PackageError(str(exc)) from exc
@@ -68,12 +68,16 @@ class Service:
         if any(s['sha256']==digest for s in b['sips']): raise Conflict('Identical SIP already submitted')
         report['id']=uid()
         if filename is not None:report['original_filename']=filename
+        if draft_title is not None:report['draft_title']=draft_title
         b['sips'].append(report);b['state']='INSPECTED'
-        event(b,'validation',actor,{'sip_id':report['id'],'input_sha256':digest,'profile':profile,'schema_bundle_sha256':report['schema_bundle_sha256'],'checks':['safe-zip','trusted-xsd','submitted-fixity','inventory','references'],**({'original_filename':filename} if filename is not None else {})})
+        if draft_title is not None:
+            event(b,'sip-draft-created',actor,{'sip_id':report['id'],'input_sha256':digest,'profile':profile,'title':draft_title})
+        else:
+            event(b,'validation',actor,{'sip_id':report['id'],'input_sha256':digest,'profile':profile,'schema_bundle_sha256':report['schema_bundle_sha256'],'checks':['safe-zip','trusted-xsd','submitted-fixity','inventory','references'],**({'original_filename':filename} if filename is not None else {})})
         from .kost_validation import auto_enqueue
         with self.store.transaction() as tx:
             tx.save_transfer(b,revision)
-            auto_enqueue(tx,b,report['id'],self.kost_config)
+            if draft_title is None:auto_enqueue(tx,b,report['id'],self.kost_config)
         return b
     def plan(self,ident,tenant,actor,revision,targets,reason,selected_inputs=None,*,single_candidate=False):
         b=self.get(ident,tenant)
@@ -82,6 +86,8 @@ class Service:
         if not reason.strip() or not targets: raise PackageError('Reason and at least one target required')
         from .arrangement import normalize
         planning_sips=b['sips'];bindings=None
+        if selected_inputs is None and any('draft_title' in sip for sip in planning_sips):
+            raise Conflict('Freeze each SIP draft and select the frozen version before planning')
         if selected_inputs is not None:
             from .prepared_review import inputs
             planning_sips,bindings=inputs(self,b,selected_inputs)

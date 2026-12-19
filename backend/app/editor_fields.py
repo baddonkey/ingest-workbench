@@ -50,9 +50,11 @@ def validate_identities(root, identities):
             not isinstance(k,str) or not isinstance(v,str) or not k or not v
             or len(k)>8000 or len(v)>8000 for k,v in identities.items()):
         raise PackageError('Invalid editor identity sidecar')
-    if identities and (set(identities)!={identity_path(e) for e in identity_bindings(root)}
-                       or len(set(identities.values()))!=len(identities)):
-        raise PackageError('Editor identities differ from the selected XML objects')
+    if identities:
+        paths=identity_bindings(root)
+        resolved={identity_path(element,identities=identities) for element in paths}
+        if not set(identities)<=set(paths.values()) or len(resolved)!=len(paths):
+            raise PackageError('Editor identities differ from the selected XML objects')
 
 
 def identity_snapshots(records):

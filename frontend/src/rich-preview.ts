@@ -1,4 +1,4 @@
-import {Component,ElementRef,OnChanges,OnDestroy,inject,input,signal,viewChild} from '@angular/core';
+import {AfterViewInit,Component,ElementRef,OnChanges,OnDestroy,inject,input,signal,viewChild} from '@angular/core';
 import type {PDFDocumentLoadingTask,PDFDocumentProxy,RenderTask} from 'pdfjs-dist';
 import {ArchiveApi} from './archive-api';
 import {EditorLanguage,editorText} from './metadata-editor.locale';
@@ -6,12 +6,9 @@ import type {PackageNodeDetail,PreviewImageRequest,PreviewImageResult} from './p
 
 @Component({
   selector:'archive-rich-preview',standalone:true,template:`
-    <section [attr.aria-label]="text('previewOriginal')">
-      <p>{{text('previewScope')}}</p>
-      <p class="identity">{{detail().input_sha256}} · {{detail().file?.sha256}}</p>
-      @if(!detail().rich_preview?.available){<p role="status">{{text('previewReason_'+detail().rich_preview?.reason)}}</p>}
+    <section [attr.aria-label]="text(working()?'previewWorking':'previewOriginal')">
+      @if(!detail().rich_preview?.available){<p role="status">{{text('previewUnavailable')}}</p>}
       @else{
-        <p>{{text('previewLimits')}}</p>
         <button (click)="load()" [disabled]="loading()">{{text(ready()?'previewReload':'previewLoad')}}</button>
         @if(loading()){<p role="status">{{text('previewLoading')}}</p>}
         @if(pages()){<nav [attr.aria-label]="text('previewPages')"><button (click)="changePage(-1)" [disabled]="loading()||page()<=1">{{text('previewPrevious')}}</button><span>{{page()}} / {{pages()}}</span><button (click)="changePage(1)" [disabled]="loading()||page()>=pages()">{{text('previewNext')}}</button></nav>}
@@ -23,10 +20,11 @@ import type {PackageNodeDetail,PreviewImageRequest,PreviewImageResult} from './p
       }
       @if(error()){<p role="alert">{{error()}}</p>}
     </section>`,
-  styles:[`:host{display:block;min-width:0}section{font:13px/1.4 'Segoe UI',sans-serif}p{overflow-wrap:anywhere}.identity{font-family:monospace;font-size:10px}canvas,video{display:block;max-width:100%;max-height:65dvh;margin:12px auto;object-fit:contain}canvas[hidden]{display:none}audio{display:block;width:100%;margin:12px 0}nav{display:flex;align-items:center;gap:12px;margin:12px 0}[role=alert]{color:#8f251b;white-space:pre-wrap}button{padding:5px 10px}`],
+  styles:[`:host{display:block;min-width:0}section{font:13px/1.4 'Segoe UI',sans-serif}p{overflow-wrap:anywhere}canvas,video{display:block;max-width:100%;max-height:65dvh;margin:12px auto;object-fit:contain}canvas[hidden]{display:none}audio{display:block;width:100%;margin:12px 0}nav{display:flex;align-items:center;gap:12px;margin:12px 0}[role=alert]{color:#8f251b}button{padding:5px 10px}`],
 })
-export class RichPreview implements OnChanges,OnDestroy {
+export class RichPreview implements AfterViewInit,OnChanges,OnDestroy {
   detail=input.required<PackageNodeDetail>();contentPath=input.required<string>();language=input<EditorLanguage>('en');
+  autoLoad=input(false);working=input(false);
   loading=signal(false);ready=signal(false);error=signal('');mediaUrl=signal('');page=signal(1);pages=signal(0);
   private api=inject(ArchiveApi);
   private canvas=viewChild<ElementRef<HTMLCanvasElement>>('canvas');
@@ -36,6 +34,7 @@ export class RichPreview implements OnChanges,OnDestroy {
   private pdfTask:PDFDocumentLoadingTask|null=null;private pdf:PDFDocumentProxy|null=null;private renderTask:RenderTask|null=null;private imageWorker:Worker|null=null;
   private rejectImage:((reason:Error)=>void)|null=null;
   text(key:string){return editorText(key,this.language());}
+  ngAfterViewInit(){if(this.autoLoad()) queueMicrotask(()=>void this.load());}
   ngOnChanges(){this.release();this.error.set('');}
   ngOnDestroy(){this.release();}
   private release(){
@@ -51,8 +50,8 @@ export class RichPreview implements OnChanges,OnDestroy {
   }
   private fail(error:unknown,generation:number){
     if(generation!==this.generation)return;
-    const detail=error instanceof Error?error.message:String(error);
-    this.release();this.error.set(this.text('previewFailed')+' '+detail);
+    console.debug('File preview failed',error);
+    this.release();this.error.set(this.text('previewUnavailable'));
   }
   private deadline(generation:number){
     if(this.timer)clearTimeout(this.timer);

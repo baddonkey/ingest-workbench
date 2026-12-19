@@ -43,6 +43,8 @@ def inputs(service, body, selected, *, current=True):
         draft = body.get('active_metadata_drafts', {}).get(sip['id'])
         contributors = []
         if ident is None:
+            if current and 'draft_title' in sip:
+                raise Conflict('A SIP draft requires a validated frozen version')
             if current and (working or draft):
                 raise Conflict('Preparation history requires a current frozen input; source selection cannot bypass it')
             row = copy.deepcopy(sip)
@@ -133,7 +135,7 @@ def workspace(service, ident, tenant):
     for sip in body['sips']:
         state = body.get('working_metadata', {}).get(sip['id'])
         choices.append({'sip_id': sip['id'], 'source_sha256': sip['sha256'],
-                        'source_allowed': not state and sip['id'] not in body.get('active_metadata_drafts', {}),
+                        'source_allowed': 'draft_title' not in sip and not state and sip['id'] not in body.get('active_metadata_drafts', {}),
                         'frozen': [{**r, 'current': bool(state and r['operation_id'] == state['head'])}
                                    for r in prepared_inputs.history(body, sip['id'])]})
     selected = selections(plan) if plan and plan.get('format') == 2 else [dict(sip_id=s['id'], prepared_id=None) for s in body['sips']]

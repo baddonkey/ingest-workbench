@@ -68,7 +68,7 @@ def xml(data: bytes):
 def text(node, name):
     return node.findtext('a:' + name, namespaces=NS) or ''
 
-def inspect(data: bytes, profile: str, schemas: Path) -> dict:
+def inspect(data: bytes, profile: str, schemas: Path, *, allow_empty: bool = False) -> dict:
     if profile not in PROFILES:
         raise PackageError('Unsupported profile')
     files = members(data)
@@ -123,7 +123,7 @@ def inspect(data: bytes, profile: str, schemas: Path) -> dict:
     if extras:
         raise PackageError('Unlisted files: ' + ', '.join(sorted(extras)[:3]))
     payload = {fid: f for fid, f in inventory.items() if f['path'].startswith(prefix + 'content/')}
-    if not payload:
+    if not payload and not allow_empty:
         raise PackageError('No payload files')
     ids = {n.get('id') for n in root.iter() if n.get('id')}
     refs = []

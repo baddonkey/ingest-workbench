@@ -11,6 +11,7 @@ import {ContextMenu,ContextMenuState} from './context-menu';
 import {KostFileFindings} from './kost-file-findings';
 import {KostReport} from './kost-report.types';
 import {RichPreview} from './rich-preview';
+import {openFilePreview} from './file-preview-tab';
 import {EditorLanguage,editorText} from './metadata-editor.locale';
 
 interface PendingField {node_id:string;field_id:string;path:string;label:string;before:string;value:string}
@@ -38,6 +39,11 @@ export class PackageHandler implements OnChanges, OnDestroy {
   private previewGeneration=0;
   private previewController:AbortController|null=null;
   previewText(key:string){return editorText(key,this.previewLanguage());}
+  openSourceFilePreview(node:PackageNode){
+    const file=node.kind==='file'?node.id:node.content_node_id;
+    const sip=this.chosenSip();
+    if(file&&sip)openFilePreview(this.transferId(),sip,file,false);
+  }
   previewOriginal(selection:{id:string;language:EditorLanguage}){
     const file=this.document()?.nodes.find(node=>node.kind==='file'&&node.source_id===selection.id);
     if(!file){this.error.set(editorText('previewUnavailable',selection.language));return;}

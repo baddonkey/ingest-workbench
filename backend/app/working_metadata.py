@@ -97,12 +97,15 @@ def workspace(service, ident, tenant, sip_id, operation_id=None):
     root = xml(data)
     identities=fields.current_identities(records)
     nodes,_ = fields.catalog(root,info,identities=identities)
-    payload=(inspect(content.prepared(service.blob,sip,records,data),sip['profile'],service.schemas)['files']
-             if any(r['kind']==content.KIND for r in records) else sip['files'])
-    with zipfile.ZipFile(io.BytesIO(service.blob(sip['sha256']))) as archive:
+    has_content_edits=any(r['kind']==content.KIND for r in records)
+    working_archive=(content.prepared(service.blob,sip,records,data) if has_content_edits
+                     else service.blob(sip['sha256']))
+    payload=(inspect(working_archive,sip['profile'],service.schemas,allow_empty='draft_title' in sip)['files']
+             if has_content_edits else sip['files'])
+    with zipfile.ZipFile(io.BytesIO(working_archive)) as archive:
         entries=archive.infolist()
         zip_members=sum(not entry.is_dir() for entry in entries)
-    package_file_count=preparation_statistics.package_file_count(members(service.blob(sip['sha256'])),sip['metadata_path'])
+    package_file_count=preparation_statistics.package_file_count(members(working_archive),sip['metadata_path'])
     statistics=preparation_statistics.project(root,nodes,payload,
         {'source_sha256':sip['sha256'],'metadata_sha256':sha(data),
          'operation_id':operation_id or state['head'],'revision':body['revision']},identities)
@@ -110,7 +113,11 @@ def workspace(service, ident, tenant, sip_id, operation_id=None):
     from .prepared_inputs import history as frozen_history
     return {'sip_id':sip_id,'source_sha256':sip['sha256'],'source_metadata_sha256':sha(original),
             'profile':sip['profile'],'schema_version':sip['schema_version'],'revision':body['revision'],'state':state,'nodes':nodes,
-            'content_files':{n['id']:payload[n['source_id']] for n in nodes
+            'draft_title':sip.get('draft_title'),
+            'content_add_targets':[hierarchy.ident(element,identities) for element in root.iter()
+                                   if isinstance(element.tag,str) and content.add_target(element,info)],
+            'content_folders':{ident:path for ident,(_,path) in content.content_folders(root,sip,identities).items()},
+            'content_files':{n['id']:{**payload[n['source_id']], 'has_original':n['source_id'] in sip['files']} for n in nodes
                              if n['kind']=='datei' and n['source_id'] in payload},
             'statistics':statistics,
             'navigation':fields.navigation(root,nodes,identities),
@@ -153,7 +160,7 @@ def command(service, ident, tenant, actor, sip_id, request):
         created = now()
         if kind==content.KIND:
             archive=content.prepared(service.blob,sip,records,data)
-            changes,updated,changed_archive=content.apply(archive,sip,service.schemas,request)
+            changes,updated,changed_archive=content.apply(archive,sip,service.schemas,request,identities)
             put(service.data,archive);put(service.data,changed_archive)
         elif kind==creation.KIND:
             changes = creation.apply(root,info,request,identities)
@@ -242,7 +249,9 @@ def artifact(service, ident, tenant, sip_id, operation_id, kind):
     if kind=='archive':
         records=history(body,sip_id)
         index=next(i for i,r in enumerate(records) if r['id']==operation_id)
-        return content.prepared(service.blob,sip,records[:index+1],service.blob(record['after_metadata_sha256']))
+        archive=content.prepared(service.blob,sip,records[:index+1],service.blob(record['after_metadata_sha256']))
+        if 'draft_title' in sip:inspect(archive,sip['profile'],service.schemas)
+        return archive
     field = {'metadata':'after_metadata_sha256','changes':'changes_sha256','evidence':'evidence_sha256'}.get(kind)
     if field is None:raise KeyError(kind)
     return service.blob(record[field])
@@ -284,7 +293,7 @@ def validate_retained(body, blob, schemas=None):
                 undo.append({'before':sha(before),'after':sha(after),'operation_id':record['id']});redo=[]
                 if kind==content.KIND:
                     if record.get('version')!=9:raise PackageError('Unknown content-edit operation version')
-                    if info is not None:content.verify(record,content_versions[record['id']][0],blob,sip,schemas)
+                    if info is not None:content.verify(record,content_versions[record['id']][0],blob,sip,schemas,identities)
                 elif kind=='edit-batch':
                     if info is not None:verify_batch(before,after,record,info,schemas,sip,identities)
                     elif record.get('version')!=6:raise PackageError('Unknown package-save operation version')

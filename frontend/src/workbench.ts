@@ -11,7 +11,7 @@ import {PreferenceLanguage,SpellLanguage,loadPreference,savePreference} from './
 export { KEYCLOAK } from './identity';
 
 interface Unit {id:string;title:string;files:string[];metadata_xml:string}
-interface Sip {id:string;profile:string;sha256:string;metadata_path?:string;original_filename?:string|null;units:Unit[];files:Record<string,{path:string;sha256:string;size:number}>}
+interface Sip {id:string;profile:string;sha256:string;metadata_path?:string;original_filename?:string|null;draft_title?:string;units:Unit[];files:Record<string,{path:string;sha256:string;size:number}>}
 interface ArchiveEvent {id:string;time:string;type:string;actor:string;outcome:string;detail:unknown;hash:string}
 interface Output {version?:number;conformance?:{structural_valid:boolean;preservation_ready:boolean;readiness_reasons:string[]};id:string;label:string;files:number;sha256:string;size:number;status:string}
 interface Transfer {id:string;title:string;state:string;revision:number;sips:Sip[];events:ArchiveEvent[];outputs:Output[];plan:unknown;active_metadata_drafts?:Record<string,string>;aip_context?:{archive_identifier:string;archive_name:string;designated_community:string;knowledge_base:string;rights:unknown[];formats:unknown[]};representation_resources?:{id:string;title:string;sha256:string}[]}
@@ -68,8 +68,33 @@ interface DictionaryEntry {language:SpellLanguage;word:string}
       <div class="card-heading">@if(tab==='handler'){<button class="quiet handler-back" (click)="setTab('overview')" [disabled]="handlerWorking || arrangementWorking" title="Back to Packages"><span aria-hidden="true">←</span> Back</button>}<div><div class="eyebrow">TRANSFER DETAIL</div><h2>{{t.title}}</h2><small>Created: @if(createdAt(t);as created){<time [attr.datetime]="created">{{created | date:'medium'}}</time>}@else{Unavailable}</small></div><span class="badge">{{t.state}}</span></div>
       <div class="tabs"><button [disabled]="handlerWorking || arrangementWorking" [class.active]="tab==='overview'" (click)="setTab('overview')">Packages</button><button [disabled]="handlerWorking || arrangementWorking" [class.active]="tab==='handler'" (click)="handlerSipId='';setTab('handler')">Ingest Packager</button><button [disabled]="handlerWorking || arrangementWorking" [class.active]="tab==='mapping'" (click)="setTab('mapping')">Create AIP candidate</button><button [disabled]="handlerWorking || arrangementWorking" [class.active]="tab==='profile'" (click)="setTab('profile')">AIP profile</button><button [disabled]="handlerWorking || arrangementWorking" [class.active]="tab==='evidence'" (click)="setTab('evidence')">Evidence</button><button [disabled]="handlerWorking || arrangementWorking" [class.active]="tab==='outputs'" (click)="setTab('outputs')">AIP candidates</button></div>
       @if(tab==='overview'){
-        <form class="upload" (ngSubmit)="upload()"><h3>Add an eCH-0160 SIP</h3><p>Validate against the selected trusted schema. No automatic profile conversion.</p><div class="inline"><label>Profile<select name="profile" [(ngModel)]="profile"><option>1.0</option><option>1.1</option><option>1.2.0</option><option>1.3.0</option></select></label><label class="file-label">SIP ZIP<input type="file" accept=".zip" (change)="chooseFile($event)"></label></div><button [disabled]="busy() || !file || !['RECEIVED','INSPECTED'].includes(t.state)">Inspect & add SIP</button><small>64 MiB compressed limit in this local reference implementation</small></form>
-        @for(s of t.sips;track s.id){<article class="sip"><div class="card-heading"><h3>eCH-0160 {{s.profile}}</h3><span class="badge valid">Internal checks passed</span></div><dl class="sip-source"><div><dt>Original ZIP filename</dt><dd>{{s.original_filename || 'Not recorded'}}</dd></div>@if(sipRoot(s);as root){<div><dt>SIP folder in ZIP</dt><dd>{{root}}</dd></div>}</dl><p class="mono">{{s.sha256}}</p><p>{{fileCount(s)}} payload files</p><div class="actions"><button class="secondary" (click)="handlerSipId=s.id;setTab('handler')">Open Ingest Packager</button></div>@for(u of s.units;track u.id){<details><summary>{{u.title}} <span>{{u.files.length}} files</span></summary><pre>{{u.metadata_xml}}</pre></details>}</article>}
+        <section class="upload" aria-labelledby="add-sip-heading">
+          <h3 id="add-sip-heading">Add an eCH-0160 SIP</h3>
+          <label>Profile<select [(ngModel)]="profile"><option>1.0</option><option>1.1</option><option>1.2.0</option><option>1.3.0</option></select></label>
+          <form (ngSubmit)="upload()">
+            <label>SIP ZIP<input type="file" accept=".zip" (change)="chooseFile($event)"></label>
+            <button type="submit" [disabled]="busy() || !file || !['RECEIVED','INSPECTED'].includes(t.state)">Inspect & add SIP</button>
+            <button type="button" class="secondary" (click)="sipCreation.showModal()" [disabled]="busy() || !['RECEIVED','INSPECTED'].includes(t.state)">Create new SIP</button>
+            <small>64 MiB compressed upload limit</small>
+          </form>
+          <dialog #sipCreation class="about-dialog" aria-labelledby="create-sip-heading">
+            <form (ngSubmit)="createSip(sipCreation)">
+              <h3 id="create-sip-heading">Create new eCH-0160 SIP</h3>
+              <label>Release<select name="release" [(ngModel)]="profile" [disabled]="busy()"><option>1.0</option><option>1.1</option><option>1.2.0</option><option>1.3.0</option></select></label>
+              <label>Submission type<select name="kind" [(ngModel)]="sipKind" [disabled]="busy()"><option>FILES</option><option>GEVER</option></select></label>
+              <label>SIP title<input name="sipTitle" [(ngModel)]="sipTitle" maxlength="100" required [disabled]="busy()"></label>
+              <label>Submitting organisation<input name="organisation" [(ngModel)]="sipOrganisation" maxlength="200" required [disabled]="busy()"></label>
+              <label>Records creator (optional)<input name="creator" [(ngModel)]="sipCreator" maxlength="200" [disabled]="busy()"></label>
+              @if(error()){<p role="alert">{{error()}}</p>}
+              <div class="actions"><button type="submit" [disabled]="busy() || !sipTitle.trim() || !sipOrganisation.trim()">Create SIP draft</button><button type="button" class="secondary" (click)="sipCreation.close()" [disabled]="busy()">Cancel</button></div>
+            </form>
+          </dialog>
+        </section>
+        @for(s of t.sips;track s.id){<article class="sip"><div class="card-heading"><h3>{{s.draft_title || 'eCH-0160 '+s.profile}}</h3><span class="badge" [class.valid]="!s.draft_title">{{s.draft_title ? 'SIP draft · eCH-0160 '+s.profile : 'Internal checks passed'}}</span></div>
+          @if(!s.draft_title){<dl class="sip-source"><div><dt>Original ZIP filename</dt><dd>{{s.original_filename || 'Not recorded'}}</dd></div>@if(sipRoot(s);as root){<div><dt>SIP folder in ZIP</dt><dd>{{root}}</dd></div>}</dl><p class="mono">{{s.sha256}}</p><p>{{fileCount(s)}} payload files</p>}
+          <div class="actions"><button class="secondary" (click)="handlerSipId=s.id;setTab('handler')">Open Ingest Packager</button></div>
+          @if(!s.draft_title){@for(u of s.units;track u.id){<details><summary>{{u.title}} <span>{{u.files.length}} files</span></summary><pre>{{u.metadata_xml}}</pre></details>}}
+        </article>}
       }
       @if(tab==='handler'){<archive-package-handler [transferId]="t.id" [revision]="t.revision" [handoffBusy]="busy()" [sips]="t.sips" [events]="t.events" [openSipId]="handlerSipId" (arrange)="setTab('mapping')" (arrangePrepared)="arrangePrepared($event)" (closed)="setTab('overview')" (about)="aboutDialog.showModal()" (changed)="refresh()" (pendingChanges)="handlerPending=$event" (working)="handlerWorking=$event"/>}
       @if(tab==='mapping'){
@@ -201,6 +226,22 @@ export class AppComponent {
   chooseFile(event:Event){this.file=(event.target as HTMLInputElement).files?.[0]||null;}
   fileCount(s:Sip){return Object.keys(s.files).length;}
   async upload(){const t=this.current(),file=this.file;if(!t||!file)return;await this.run(async()=>{const form=new FormData();form.set('file',file);form.set('profile',this.profile);form.set('revision',String(t.revision));const result=await this.request<Transfer>('/api/transfers/'+t.id+'/sips',{method:'POST',body:form});this.update(result);this.select(result);});}
+  sipKind='FILES';sipTitle='';sipOrganisation='';sipCreator='';
+  async createSip(dialog:HTMLDialogElement){
+    const transfer=this.current();
+    if(!transfer || this.busy())return;
+    await this.run(async()=>{
+      const result=await this.request<Transfer>('/api/transfers/'+transfer.id+'/sips/create',{
+        method:'POST',body:JSON.stringify({revision:transfer.revision,profile:this.profile,kind:this.sipKind,
+          title:this.sipTitle,organisation:this.sipOrganisation,creator:this.sipCreator}),
+      });
+      dialog.close();
+      this.sipTitle='';this.sipOrganisation='';this.sipCreator='';
+      this.update(result);this.select(result);
+      this.handlerSipId=result.sips.at(-1)?.id||'';
+      this.setTab('handler');
+    });
+  }
   async savePlan(){const t=this.current();if(!t)return;await this.run(async()=>{const grouped=new Map<string,{sip_id:string;unit_id:string}[]>();for(const s of t.sips)for(const u of s.units){const label=(this.assignments[s.id+':'+u.id]||'').trim();if(!label)throw new Error('Assign every dossier to a target AIP');const items=grouped.get(label)||[];items.push({sip_id:s.id,unit_id:u.id});grouped.set(label,items);}const targets=[...grouped].map(([label,units])=>({label,units}));this.update(await this.request<Transfer>('/api/transfers/'+t.id+'/plan',{method:'POST',body:JSON.stringify({revision:t.revision,targets,reason:this.reason})}));});}
   async act(action:string){const t=this.current();if(!t)return;await this.run(async()=>{this.update(await this.request<Transfer>('/api/transfers/'+t.id+'/'+action,{method:'POST',body:JSON.stringify({revision:t.revision})}));if(action==='build')this.tab='outputs';});}
   async importContext(event:Event){const file=(event.target as HTMLInputElement).files?.[0];if(!file)return;await this.run(async()=>{if(file.size>1024*1024)throw new Error('Context import limit: 1 MiB');const value=JSON.parse(await file.text());if(!value || typeof value!=='object' || !Array.isArray(value.rights) || !Array.isArray(value.formats))throw new Error('Expected context object with rights and formats arrays');this.contextDraft={...this.contextDraft,...value};});}

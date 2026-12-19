@@ -321,9 +321,18 @@ This action changes metadata only; it does not rename or move payload files.
 ### Work with hierarchy, notes and samples
 
 - Select a suitable parent and use the navigator's **+** button to see available object
-  creation actions. Supply the required fields and reason, **Preview
-  creation**, inspect the proposal, then **Create objects**. Available object
-  types depend on the selected parent and profile.
+  creation actions. On a classification position, the context menu starts with
+  **New note**, followed by a separate group for creation actions where the
+  profile allows them. **New dossier** inserts and selects an unsaved blank
+  dossier under that position. Fill in its required fields in the metadata
+  editor, then use **Save** and supply an editing reason. Use **Discard change**
+  on the unsaved dossier to remove it. Other creation actions, such as
+  **New folder**, still use **Preview creation** and **Create objects**.
+- In the **Dossier** form, **Title**, **File reference**, **Creation date
+  range**, **Record medium**, and the read-only **ID** appear above
+  **Secondary fields**. Available fields depend on the SIP profile. The
+  dossier context menu starts with **New note**, followed by creation
+  actions such as **New folder**, **New dossier**, and **New document**.
 - Drag a row above or below a sibling of the same kind in the navigator.
   Dropping saves the order immediately, without a preview, note or reason prompt.
   Use **Move up** or **Move down** in the row's context menu as an alternative.

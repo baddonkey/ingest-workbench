@@ -22,7 +22,7 @@
         <ul class="package-tree" [attr.aria-label]="view()==='logical' ? 'Classification hierarchy' : 'ZIP member hierarchy'">
           @for(row of rows().slice(0,pageSize());track row.node.id){<li [class.selected]="selected()===row.node.id"><div class="tree-row" (contextmenu)="sourceContext($event,row.node)" [style.padding-inline-start.px]="6+row.depth*15">
             @if(row.expandable){<button class="disclosure" [attr.aria-label]="(expanded().has(row.node.id) ? 'Collapse ' : 'Expand ')+row.node.title" [attr.aria-expanded]="expanded().has(row.node.id)" (click)="toggle(row.node.id)">{{expanded().has(row.node.id) ? '▾' : '▸'}}</button>}@else{<span class="disclosure"></span>}
-            <button aria-haspopup="menu" (keydown)="sourceContextKey($event,row.node)" class="tree-node" [attr.aria-current]="selected()===row.node.id ? 'true' : null" (click)="selectNode(row.node)" [title]="row.node.path"><span class="node-kind" [title]="row.node.kind">{{badge(row.node.kind)}}</span><span>{{row.node.title}}</span></button>
+            <button aria-haspopup="menu" (keydown)="sourceContextKey($event,row.node)" class="tree-node" [attr.aria-current]="selected()===row.node.id ? 'true' : null" (click)="selectNode(row.node)" (dblclick)="openSourceFilePreview(row.node)" [title]="row.node.path"><span class="node-kind" [title]="row.node.kind">{{badge(row.node.kind)}}</span><span>{{row.node.title}}</span></button>
           </div></li>}
         </ul>
         @if(rows().length>pageSize()){<button class="secondary" (click)="pageSize.set(pageSize()+200)">Show 200 more objects</button>}

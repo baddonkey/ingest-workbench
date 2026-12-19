@@ -37,6 +37,12 @@ async def missing(request:Request,exc:KeyError): return JSONResponse(status_code
 class Model(BaseModel): model_config=ConfigDict(extra='forbid')
 class NewTransfer(Model): title:str=Field(min_length=1,max_length=200)
 class Revision(Model): revision:int=Field(ge=0)
+class CreateSip(Revision):
+    profile:Literal['1.0','1.1','1.2.0','1.3.0']
+    kind:Literal['GEVER','FILES']
+    title:str=Field(min_length=1,max_length=100)
+    organisation:str=Field(min_length=1,max_length=200)
+    creator:str=Field(default='',max_length=200)
 class KostWorkingVersion(Model):
     source_sha256:str=Field(pattern='^[0-9a-f]{64}$')
     operation_id:str|None=Field(max_length=100)
@@ -96,7 +102,10 @@ class MetadataOperation(Revision):
     source_sha256:str=Field(pattern='^[0-9a-f]{64}$')
     base_operation_id:str|None=None
     kind:str=Field(pattern='^(edit|edit-batch|undo|redo|restore|checkpoint|note-add|note-edit|note-delete|structure-reorder|structure-create|sample-record|sample-review|content-edit)$')
-    content_action:Literal['rename','replace']|None=None
+    content_action:Literal['rename','replace','add','link','mkdir']|None=None
+    content_folder_id:str|None=Field(default=None,max_length=100)
+    content_link_id:str|None=Field(default=None,max_length=100)
+    content_sources:list[ContentSource]=Field(default_factory=list,max_length=20)
     content_name:str=Field(default='',max_length=200)
     content_source:ContentSource|None=None
     reason:str=Field(min_length=1,max_length=2000)
@@ -226,6 +235,9 @@ def metadata_request(data:MetadataOperation):
         for key in ('sample_id','reviews'):request.pop(key)
     if data.kind!='content-edit':
         for key in ('content_action','content_name','content_source'):request.pop(key)
+    if data.content_action!='add' or data.kind!='content-edit':request.pop('content_sources')
+    if data.content_action!='add' or data.kind!='content-edit' or data.content_folder_id is None:request.pop('content_folder_id')
+    if data.content_action!='link' or data.kind!='content-edit':request.pop('content_link_id')
     return request
 
 @app.post('/api/transfers/{ident}/sips/{sip_id}/preparation/commands')
@@ -260,8 +272,44 @@ def content_edit_preview(ident:str,sip_id:str,data:MetadataOperation,u:Principal
     if body['revision']!=data.revision or sip['sha256']!=data.source_sha256 or state['head']!=data.base_operation_id:
         raise Conflict('Working version changed; reload before previewing content')
     archive=content.prepared(service.blob,sip,working.history(body,sip_id),metadata)
-    changes,_,_=content.apply(archive,sip,service.schemas,metadata_request(data))
+    changes,_,_=content.apply(archive,sip,service.schemas,metadata_request(data),
+                              working.fields.current_identities(working.history(body,sip_id)))
     return JSONResponse(changes,headers={'Cache-Control':'no-store'})
+
+def working_payload(ident, sip_id, node_id, tenant):
+    from .working_metadata import baseline,history,sip_for
+    from . import content_editing
+    from .packages import members,text,xml
+    from . import editor_fields as fields
+    from .hierarchy_editing import ident as node_identity
+    body=service.get(ident,tenant);sip=sip_for(body,sip_id)
+    records=history(body,sip_id)
+    _,metadata,_=baseline(service,body,sip)
+    identities=fields.current_identities(records)
+    node=next((element for element in xml(metadata).iter(fields.A+'datei')
+               if node_identity(element,identities)==node_id),None)
+    if node is None:raise KeyError(node_id)
+    path=content_editing.payload_path(sip,node)
+    data=members(content_editing.prepared(service.blob,sip,records,metadata))[path]
+    return data, path, text(node,'name'), sip['sha256']
+
+@app.get('/api/transfers/{ident}/sips/{sip_id}/preparation/files/{node_id}')
+def working_file(ident:str,sip_id:str,node_id:str,u:Principal=Depends(require('archive-reader'))):
+    from .package_handler import attachment_headers
+    data, _, name, _ = working_payload(ident, sip_id, node_id, u.tenant)
+    return Response(data,media_type='application/octet-stream',headers=attachment_headers(name))
+
+@app.get('/api/transfers/{ident}/sips/{sip_id}/preparation/files/{node_id}/preview')
+def working_file_preview(ident:str,sip_id:str,node_id:str,u:Principal=Depends(require('archive-reader'))):
+    from . import content_previews
+    from .package_handler import preview
+    from .packages import sha
+    data, path, name, source_digest = working_payload(ident, sip_id, node_id, u.tenant)
+    file = dict(id=node_id,kind='file',view='physical',parent_id=None,title=name,
+                path=path,sha256=sha(data),size=len(data))
+    return JSONResponse(dict(node=file,file=file,input_sha256=source_digest,fields=[],
+        fields_truncated=False,xml=None,edit_fields=[],preview=preview(path,data),
+        rich_preview=content_previews.project(path,data)),headers={'Cache-Control':'no-store'})
 
 @app.post('/api/transfers/{ident}/sips/{sip_id}/preparation/creation-preview')
 def creation_preview(ident:str,sip_id:str,data:MetadataOperation,u:Principal=Depends(require('archive-operator'))):
@@ -363,7 +411,8 @@ def package_content(ident:str,sip_id:str,node_id:str,u:Principal=Depends(require
 @app.get('/api/transfers/{ident}/sips/{sip_id}/original')
 def original_sip(ident:str,sip_id:str,u:Principal=Depends(require('archive-reader'))):
     from .package_handler import source,attachment_headers
-    _,_,data,_,_=source(service,ident,u.tenant,sip_id)
+    _,sip,data,_,_=source(service,ident,u.tenant,sip_id)
+    if 'draft_title' in sip:raise Conflict('Export a validated working version of this SIP draft')
     return Response(data,media_type='application/zip',headers=attachment_headers('original-'+sip_id+'.zip'))
 
 @app.get('/api/transfers/{ident}/sips/{sip_id}/metadata')
@@ -413,6 +462,16 @@ async def upload(ident:str,profile:Annotated[str,Form()],revision:Annotated[int,
     # For production, move inspection to isolated durable jobs; never execute untrusted parsers in API workers.
     from starlette.concurrency import run_in_threadpool
     return await run_in_threadpool(service.upload,ident,u.tenant,u.sub,revision,profile,data,filename=file.filename)
+@app.post('/api/transfers/{ident}/sips/create',status_code=201)
+def create_sip(ident:str,data:CreateSip,u:Principal=Depends(require('archive-operator'))):
+    from .sip_creation import package
+    try:
+        archive=package(data.profile,data.kind,data.title,data.organisation,data.creator)
+    except PackageError:
+        raise
+    except ValueError as error:
+        raise PackageError('SIP metadata contains characters forbidden in XML') from error
+    return service.upload(ident,u.tenant,u.sub,data.revision,data.profile,archive,draft_title=data.title.strip())
 @app.post('/api/transfers/{ident}/plan')
 def plan(ident:str,data:Plan,u:Principal=Depends(require('archive-operator'))):
     return service.plan(ident,u.tenant,u.sub,data.revision,[t.model_dump() for t in data.targets],data.reason,

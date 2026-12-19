@@ -99,7 +99,7 @@ def validate_snapshot(snapshot, blob, schemas):
     if set(body) - set(FIELDS) or not {'id', 'tenant', 'sips', 'plan', 'prepared_review_id'} <= set(body):
         raise PackageError('Unexpected preparation dossier fields')
     for sip in body['sips']:
-        actual = inspect(blob(sip['sha256']), sip['profile'], schemas)
+        actual = inspect(blob(sip['sha256']), sip['profile'], schemas,allow_empty='draft_title' in sip)
         if any(sip.get(k) != v for k, v in actual.items()):
             raise PackageError('Preparation dossier source inspection differs from original bytes')
     metadata_drafts.validate_retained(body, blob)

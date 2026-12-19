@@ -15,6 +15,8 @@ from .json_codec import canonical
 from .evidence_codec import Decoder, encode_zip
 
 KIND = 'content-edit'
+MAX_ADDED_FILES = 20
+MAX_ADDED_BYTES = 64 * 1024 * 1024
 
 
 def filename(value):
@@ -70,7 +72,7 @@ def has_changes(blob, sip, records):
             !=[e for e in after if e['path']!=sip['metadata_path']] or old_comment!=new_comment)
 
 
-def rewrite(archive_data, metadata_path, metadata, old_path=None, new_path=None, replacement=None):
+def rewrite(archive_data, metadata_path, metadata, old_path=None, new_path=None, replacement=None, *, additions=None):
     members(archive_data)
     stream=io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(archive_data)) as original,zipfile.ZipFile(stream,'w') as result:
@@ -82,6 +84,8 @@ def rewrite(archive_data, metadata_path, metadata, old_path=None, new_path=None,
             updated=copy.copy(entry)
             if path==old_path:updated.filename=updated.orig_filename=new_path
             result.writestr(updated,content)
+        for path, data in (additions or {}).items():
+            result.writestr(zipfile.ZipInfo(path), data, zipfile.ZIP_DEFLATED)
     data=stream.getvalue();members(data)
     return data
 
@@ -108,14 +112,187 @@ def lineage(source_data, prepared_data):
                        for path in dict.fromkeys([*old,*new])]}
 
 
-def apply(archive_data, sip, schemas, request):
+def inventory_path(sip, node):
+    prefix=sip['metadata_path'].removesuffix('header/metadata.xml')
+    folders=[text(parent,'name') for parent in node.iterancestors(fields.A+'ordner')]
+    return prefix+'/'.join([*reversed(folders),text(node,'name')])
+
+
+def payload_path(sip, node):
+    prefix=sip['metadata_path'].removesuffix('header/metadata.xml')
+    path=inventory_path(sip,node)
+    return path if path.startswith(prefix+'content/') else None
+
+
+def content_folders(root, sip, identities):
+    content=sip['metadata_path'].removesuffix('header/metadata.xml')+'content'
+    table=root.find(fields.A+'inhaltsverzeichnis')
+    return {ident(folder,identities):(folder,path) for folder in table.iter(fields.A+'ordner')
+            if (path:=inventory_path(sip,folder))==content or path.startswith(content+'/')}
+
+
+def require_folder(root, sip, node_id, identities):
+    folder=content_folders(root,sip,identities).get(node_id)
+    if folder is None:
+        raise PackageError('Select the content folder or one of its subfolders')
+    return folder
+
+
+def add_target(node, info):
+    if node.tag not in {fields.A + kind for kind in ('dossier', 'mappe', 'dokument')}:
+        return None
+    if not any(parent.tag == fields.A+'dossier' for parent in [node, *node.iterancestors()]):
+        return None
+    node_type = fields.type_name(node, info)
+    if info.element(node_type, 'dateiRef') is not None:
+        return 'dateiRef'
+    document = info.element(node_type, 'dokument')
+    if document and info.element(document.type, 'dateiRef'):
+        return 'dokument'
+    return None
+
+
+def append_ordered(parent, tag, info, **attributes):
+    order = [item.name for item in info.elements(fields.type_name(parent, info))]
+    later = set(order[order.index(tag)+1:])
+    index = next((index for index, child in enumerate(parent)
+                  if isinstance(child.tag, str) and ET.QName(child).localname in later), len(parent))
+    child = ET.Element(fields.A+tag, **attributes)
+    parent.insert(index, child)
+    return child
+
+
+def create_folder(archive_data, sip, schemas, request, root, identities):
+    from .sip_validation_checks import NAME_CHARACTERS
+    name=filename(request.get('content_name'))
+    if set(name)-NAME_CHARACTERS or name!=name.strip() or name.endswith('.'):
+        raise PackageError('Use a folder name without unsupported characters or trailing spaces or dots')
+    if request.get('content_source') is not None:
+        raise PackageError('Folder creation does not accept replacement bytes')
+    parent,path=require_folder(root,sip,request['node_id'],identities)
+    if any(text(child,'name').casefold()==name.casefold()
+           for child in parent if child.tag in (fields.A+'ordner',fields.A+'datei')):
+        raise PackageError('A file or folder with that name already exists here')
+    info=fields.schema(schemas,sip)
+    folder=append_ordered(parent,'ordner',info)
+    append_ordered(folder,'name',info).text=name
+    if info.element(fields.type_name(folder,info),'originalName'):
+        append_ordered(folder,'originalName',info).text=name
+    metadata=fields.validate(root,schemas,sip)
+    folder_path=path+'/'+name+'/'
+    archive=rewrite(archive_data,sip['metadata_path'],metadata,additions={folder_path:b''})
+    inspect(archive,sip['profile'],schemas,allow_empty='draft_title' in sip)
+    return {'content':{'action':'mkdir','node_id':request['node_id'],'folder_path':folder_path,
+                       'before_archive_sha256':sha(archive_data),'after_archive_sha256':sha(archive)}},metadata,archive
+
+
+def assignment_target(root, info, node_id, identities):
+    node = next((element for element in root.iter()
+                 if isinstance(element.tag,str) and add_target(element,info)
+                 and ident(element,identities)==node_id),None)
+    if node is None:
+        raise PackageError('Select a file-bearing dossier, folder or document')
+    return node
+
+
+def assign(node, info, file_id, name, document_id):
+    target = node
+    if add_target(node,info)=='dokument':
+        target = append_ordered(node,'dokument',info,id=document_id)
+        append_ordered(target,'titel',info).text = name
+        append_ordered(target,'erscheinungsform',info).text = 'digital'
+    append_ordered(target,'dateiRef',info).text = file_id
+
+
+def link(archive_data, sip, schemas, request, root, contents, identities):
+    info = fields.schema(schemas,sip)
+    target = assignment_target(root,info,request['node_id'],identities)
+    file_node = next((node for node in root.iter(fields.A+'datei')
+                      if ident(node,identities)==request.get('content_link_id')),None)
+    path = payload_path(sip,file_node) if file_node is not None else None
+    if path not in contents:
+        raise PackageError('Select an existing payload file from Package contents')
+    file_id = file_node.get('id')
+    if any(file_id in (reference.text or '').split() for reference in target.iter(fields.A+'dateiRef')):
+        raise PackageError('This file is already assigned under the selected object')
+    name = text(file_node,'name')
+    document_id = 'linked-'+request['request_id'].replace('-','')
+    assign(target,info,file_id,name,document_id)
+    metadata = fields.validate(root,schemas,sip)
+    archive = rewrite(archive_data,sip['metadata_path'],metadata)
+    inspect(archive,sip['profile'],schemas)
+    return {'content':{'action':'link','node_id':request['node_id'],'file_node_id':request['content_link_id'],
+                       'files':[{'path':path,'filename':name,'size':len(contents[path]),'sha256':sha(contents[path])}],
+                       'before_archive_sha256':sha(archive_data),'after_archive_sha256':sha(archive)}},metadata,archive
+
+
+def add(archive_data, sip, schemas, request, root, contents, identities):
+    info = fields.schema(schemas, sip)
+    node = assignment_target(root,info,request['node_id'],identities)
+    sources = request.get('content_sources')
+    if (not sources or len(sources)>MAX_ADDED_FILES or request.get('content_source') is not None
+            or request.get('content_name') or not isinstance(sources, list)):
+        raise PackageError('Select between 1 and 20 files to add')
+    if sum(len(item['data_base64']) for item in sources)>4*((MAX_ADDED_BYTES+2)//3)+4*MAX_ADDED_FILES:
+        raise PackageError('Combined file upload exceeds 64 MiB')
+    uploads = [(item['filename'],source(item)) for item in sources]
+    if sum(len(data) for _,data in uploads)>MAX_ADDED_BYTES:
+        raise PackageError('Combined file upload exceeds 64 MiB')
+    # Allocate stable paths and native IDs so preview and history replay yield the same edit.
+    operation = request['request_id'].replace('-', '')
+    folder_id=request.get('content_folder_id')
+    if folder_id:
+        subfolder,destination=require_folder(root,sip,folder_id,identities)
+    else:
+        table=root.find(fields.A+'inhaltsverzeichnis')
+        folder=next((element for element in table.findall(fields.A+'ordner') if text(element,'name')=='content'),None)
+        if folder is None:
+            folder=append_ordered(table,'ordner',info)
+            ET.SubElement(folder,fields.A+'name').text='content'
+        subfolder=append_ordered(folder,'ordner',info)
+        ET.SubElement(subfolder,fields.A+'name').text='added-'+operation
+        destination=inventory_path(sip,subfolder)
+    additions, files = {}, []
+    for index, (name, data) in enumerate(uploads, 1):
+        digest = sha(data)
+        native_id = f'added-{operation}-{index}'
+        path = destination+'/'+name
+        if path in additions or path in contents:
+            raise PackageError('Filename collides with another uploaded file')
+        if any(text(child,'name').casefold()==name.casefold()
+               for child in subfolder if child.tag in (fields.A+'ordner',fields.A+'datei')):
+            raise PackageError('A file or folder with that name already exists here')
+        entry = append_ordered(subfolder, 'datei', info, id=native_id)
+        for tag, value in [('name',name),('originalName',name),('pruefalgorithmus','SHA-256'),('pruefsumme',digest)]:
+            ET.SubElement(entry, fields.A+tag).text = value
+        assign(node,info,native_id,name,native_id+'-document')
+        additions[path] = data
+        files.append({'path':path,'filename':name,'size':len(data),'sha256':digest})
+    metadata = fields.validate(root,schemas,sip)
+    data = rewrite(archive_data,sip['metadata_path'],metadata,additions=additions)
+    inspect(data,sip['profile'],schemas)
+    change={'action':'add','node_id':request['node_id'],'files':files,
+            'before_archive_sha256':sha(archive_data),'after_archive_sha256':sha(data)}
+    if folder_id:change['folder_id']=folder_id
+    return {'content':change},metadata,data
+
+
+def apply(archive_data, sip, schemas, request, identities=None):
     contents=members(archive_data);root=xml(contents[sip['metadata_path']])
+    if request.get('content_action')=='add':
+        return add(archive_data,sip,schemas,request,root,contents,identities)
+    if request.get('content_sources'):
+        raise PackageError('Only a file addition accepts multiple sources')
+    if request.get('content_action')=='mkdir':
+        return create_folder(archive_data,sip,schemas,request,root,identities)
+    if request.get('content_action')=='link':
+        if request.get('content_source') is not None or request.get('content_name'):
+            raise PackageError('A logical assignment cannot change the file')
+        return link(archive_data,sip,schemas,request,root,contents,identities)
     node=next((e for e in root.iter(fields.A+'datei') if ident(e)==request.get('node_id')),None)
     if node is None:raise PackageError('Unknown content file')
-    prefix=sip['metadata_path'][:-len('header/metadata.xml')]
-    names=[text(p,'name') for p in node.iterancestors(fields.A+'ordner')]
-    path=prefix+'/'.join([*reversed(names),text(node,'name')])
-    if not path.startswith(prefix+'content/') or path not in contents:
+    path=payload_path(sip,node)
+    if path not in contents:
         raise PackageError('Only retained payload files can be changed')
     action=request.get('content_action');new_path=path;replacement=None
     if action=='rename':
@@ -150,7 +327,7 @@ def apply(archive_data, sip, schemas, request):
     return {'content':change},metadata,data
 
 
-def verify(record, previous, blob, sip, schemas):
+def verify(record, previous, blob, sip, schemas, identities=None):
     if record.get('version')!=9 or set(record['changes'])!={'content'}:
         raise PackageError('Unknown retained content-edit contract')
     change=record['changes']['content']
@@ -165,7 +342,16 @@ def verify(record, previous, blob, sip, schemas):
     if change['action']=='replace':
         request['content_source']={'filename':change['upload_filename'],
                                   'data_base64':base64.b64encode(members(after)[change['after_path']]).decode()}
-    expected,metadata,rebuilt=apply(before,sip,schemas,request)
+    if change['action']=='add':
+        files=members(after)
+        request['request_id']=record['id']
+        request['content_sources']=[{'filename':item['filename'],'data_base64':base64.b64encode(files[item['path']]).decode()}
+                                    for item in change['files']]
+        if 'folder_id' in change:request['content_folder_id']=change['folder_id']
+    if change['action']=='mkdir':request['content_name']=change['folder_path'].rstrip('/').rsplit('/',1)[-1]
+    if change['action']=='link':
+        request.update(request_id=record['id'],content_link_id=change['file_node_id'])
+    expected,metadata,rebuilt=apply(before,sip,schemas,request,identities)
     if ({k:v for k,v in expected['content'].items() if k!='after_archive_sha256'}
             !={k:v for k,v in change.items() if k!='after_archive_sha256'}
             or metadata!=blob(record['after_metadata_sha256']) or inventory(rebuilt)!=inventory(after)):

@@ -1,12 +1,14 @@
-<section class="metadata-workspace" [attr.spellcheck]="spellcheck() && !applicationSpellcheck()" [attr.lang]="spellLanguage()" aria-label="Versioned metadata editor" (document:click)="closeSpellIssues()" (contextmenu)="workspaceContext($event)">
+<section class="metadata-workspace" [attr.spellcheck]="spellcheck() && !applicationSpellcheck()" [attr.lang]="spellLanguage()" aria-label="Versioned metadata editor" (document:click)="closeSpellIssues()" (contextmenu)="workspaceContext($event)" (dragover)="preventFileNavigation($event)" (drop)="preventFileNavigation($event)">
   @if(document();as doc){
     <header class="workspace-chrome">
       <nav class="menubar" [attr.aria-label]="text('menuBar')">
         <details #packageMenu><summary>{{text('packageMenu')}}</summary><div class="menu">
           <button (click)="packageMenu.open=false;downloadWorking()"><img src="/package-turbo/file-text.svg" alt="">{{text('downloadMetadata')}}</button>
-          <button (click)="packageMenu.open=false;downloadWorkingSip()"><img src="/package-turbo/download.svg" alt="">{{text('downloadWorkingSip')}}</button>
-          <button (click)="packageMenu.open=false;sourceDownload.emit('original')"><img src="/package-turbo/download.svg" alt="">{{text('downloadOriginal')}}</button>
-          <button (click)="packageMenu.open=false;inspectOriginal.emit()" [disabled]="busy()">Inspect original</button>
+          <button (click)="packageMenu.open=false;downloadWorkingSip()" [disabled]="!!doc.draft_title && !doc.statistics.payload_files"><img src="/package-turbo/download.svg" alt="">{{text('downloadWorkingSip')}}</button>
+          @if(!doc.draft_title){
+            <button (click)="packageMenu.open=false;sourceDownload.emit('original')"><img src="/package-turbo/download.svg" alt="">{{text('downloadOriginal')}}</button>
+            <button (click)="packageMenu.open=false;inspectOriginal.emit()" [disabled]="busy()">Inspect original</button>
+          }
           <button (click)="packageMenu.open=false;reload()" [disabled]="busy()">{{text('reload')}}</button>
           <button (click)="packageMenu.open=false;close.emit()" [disabled]="busy()"><img src="/package-turbo/x.svg" alt="">{{text('closePackage')}}</button>
         </div></details>
@@ -40,8 +42,11 @@
       </div>
       <nav class="reference-toolbar" [attr.aria-label]="text('packageActions')">
         <button (click)="openKostValidation()"><img src="/package-turbo/shield-check.svg" alt="">{{text('validationHelp')}}</button>
-        @if(selectedObject();as current){@if(current.kind==='datei' && current.source_id){<button (click)="previewFile.emit({id:current.source_id,language:language()})" [disabled]="busy()">{{text('previewOriginal')}}</button>
-          @if(doc.content_files[current.id]){<button (click)="startContent(current,'rename')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('rename')}}</button><button (click)="startContent(current,'replace')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('contentReplace')}}</button>}
+        @if(selectedObject();as current){
+          @if(canAddContent(current)){<button (click)="startContent(current,'add')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('contentAdd')}}</button>}
+          @if(current.kind==='datei' && current.source_id){
+          @if(doc.content_files[current.id]?.has_original!==false){<button (click)="previewFile.emit({id:current.source_id,language:language()})" [disabled]="busy()">{{text('previewOriginal')}}</button>}
+          @if(doc.content_files[current.id]){<button (click)="downloadWorkingFile(current)" [disabled]="busy()">{{text('contentDownload')}}</button><button (click)="startContent(current,'rename')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('rename')}}</button><button (click)="startContent(current,'replace')" [disabled]="busy() || !canEdit() || !!pendingCount()">{{text('contentReplace')}}</button>}
         }}
         <button (click)="saveChanges()" [disabled]="!canSave()"><img src="/package-turbo/save.svg" alt="">{{text('saveChanges')}}</button>
         <button (click)="close.emit()" [disabled]="busy()"><img src="/package-turbo/x.svg" alt="">{{text('closePackage')}}</button><i class="toolbar-separator"></i>
@@ -86,15 +91,16 @@
         <div class="working-form">
           @if(editorView()==='overview' || editorView()==='metadata'){
             @for(node of formNodes();track node.id){<article class="record" [attr.data-node-id]="node.id" (contextmenu)="nodeContext($event,node)">
-              <h3 class="record-heading-row">@if(editorView()==='overview'){<button type="button" class="record-toggle" (click)="toggleOverviewRecord(node.id)" [attr.aria-expanded]="!overviewCollapsed().has(node.id)" [attr.aria-label]="(overviewCollapsed().has(node.id) ? text('unfold') : text('fold'))+': '+text(node.kind,node.label)">{{overviewCollapsed().has(node.id) ? '▸' : '▾'}}</button>}<button type="button" class="record-heading" [attr.data-object-id]="editorView()==='overview' ? node.id : null" (click)="editorView()==='overview' ? toggleOverviewRecord(node.id) : select(node.id)">{{text(node.kind,node.label)}}@if(node.kind!=='ablieferung' && node.kind!=='paket'){<ng-container> – {{node.title}}</ng-container>}</button></h3>
+              <h3 class="record-heading-row">@if(editorView()==='overview'){<button type="button" class="record-toggle" (click)="toggleOverviewRecord(node.id)" [attr.aria-expanded]="!overviewCollapsed().has(node.id)" [attr.aria-label]="(overviewCollapsed().has(node.id) ? text('unfold') : text('fold'))+': '+text(node.kind,node.label)">{{overviewCollapsed().has(node.id) ? '▸' : '▾'}}</button>}<button type="button" class="record-heading" [attr.data-object-id]="editorView()==='overview' ? node.id : null" (click)="editorView()==='overview' ? toggleOverviewRecord(node.id) : select(node.id)">{{text(node.kind,node.label)}}@if(node.title && node.kind!=='ablieferung' && node.kind!=='paket'){<ng-container> – {{node.title}}</ng-container>}</button></h3>
+              @if(dossierDraft()?.node?.id===node.id){<div class="editor-actions"><span>{{text('unsavedDossier')}}</span><button type="button" class="secondary" (click)="discardPending()" [disabled]="busy()">{{text('discardField')}}</button></div>}
               <div class="record-body" [hidden]="editorView()==='overview' && overviewCollapsed().has(node.id)">@if(kostPath(node);as filePath){<archive-kost-file-findings [report]="kostReport()" [path]="filePath" [inputSha256]="assessmentSha256()" [preparedId]="assessmentPreparedId()"/>}
               <div class="field-group">
                 @for(field of displayFields(node);track field.id){@if(!afterSecondaryToggle(field,node)){<section class="working-field" [hidden]="node.kind!=='ablieferung' && !secondary() && !primary(field,node)" [attr.data-field-tag]="field.tag" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
                   <div class="field-heading"><label>{{text(field.tag,field.label)}} @if(field.minimum){<span class="required" [title]="text('required')">*</span>}</label></div>
-                  <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="busy() || structurePending() || !canEdit() || !field.editable" (changed)="stage(field,$event)"/>
+                  <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="!canEditField(field)" (changed)="stage(field,$event)"/>
                   </div>
                 </section>}}
-                @if(node.kind==='datei'){<section class="working-field" data-field-tag="id"><div class="field-heading"><label>{{text('id')}} <span class="required" [title]="text('required')">*</span></label></div><div class="field-input"><input class="file-source-id" [attr.aria-label]="text('id')" [value]="node.source_id" readonly></div></section>}
+                @if(node.kind==='datei' || node.kind==='dossier'){<section class="working-field" data-field-tag="id"><div class="field-heading"><label>{{text('id')}} <span class="required" [title]="text('required')">*</span></label></div><div class="field-input"><input class="file-source-id" [attr.aria-label]="text('id')" [value]="node.source_id ?? ''" readonly></div></section>}
                 <button class="additional-toggle" (click)="secondary.set(!secondary())" [attr.aria-expanded]="secondary()">{{secondary() ? '▾' : '▸'}} {{text('secondaryFields')}}</button>
                 @for(field of displayFields(node);track field.id){@if(afterSecondaryToggle(field,node)){
                   @if(node.kind==='paket' && field.tag==='zusatzDaten'){
@@ -103,9 +109,9 @@
                       <div class="field-input"><input id="package-schema-version" class="package-schema-version" [value]="doc.schema_version" disabled></div>
                     </section>
                   }
-                  <section class="working-field" [hidden]="!secondary()" [attr.data-field-tag]="field.tag" [class.indented-secondary]="node.kind==='ablieferung' || node.kind==='paket'" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
+                  <section class="working-field" [hidden]="!secondary()" [attr.data-field-tag]="field.tag" [class.indented-secondary]="node.kind==='ablieferung' || node.kind==='paket' || node.kind==='dossier'" (contextmenu)="fieldContext($event,node,field)" (keydown)="fieldContextKey($event,node,field)">
                     <div class="field-heading"><label>{{text(field.tag==='eigenschaft' ? 'fileProperties' : field.tag,field.label)}} @if(field.minimum){<span class="required" [title]="text('required')">*</span>}</label></div>
-                    <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="busy() || structurePending() || !canEdit() || !field.editable" (changed)="stage(field,$event)"/></div>
+                    <div class="field-input"><archive-metadata-field [field]="field" [rows]="fieldRows(field)" [language]="language()" [disabled]="!canEditField(field)" (changed)="stage(field,$event)"/></div>
                   </section>
                 }}
               </div>
@@ -479,10 +485,11 @@
           }
           @if(tool()==='changes'){
             @if(creationDraft();as draft){<article class="proposal"><button class="secondary" (click)="setTool('hierarchy')">{{objectTitle(draft.option.parent_id)}} · {{text('newObject')}}</button><p>{{text(draft.option.child_kind)}} · {{draft.count}}</p></article>}
+            @if(dossierDraft();as draft){<article class="proposal"><button class="secondary" (click)="selectDossierInTree(draft.node.id)">{{text('unsavedDossier')}}</button></article>}
 
             @if(noteDraft();as draft){<article class="proposal"><button class="secondary" (click)="select(draft.node_id);setTool('notes')">{{objectTitle(draft.node_id)}} · {{text('notes')}}</button><p>{{draft.text}}</p></article>}
 
-            @for(item of proposed();track item.field.id){<article class="proposal"><button class="secondary" (click)="select(item.node.id)">{{item.node.title}} · {{text(item.field.tag,item.field.label)}}</button><dl><dt>{{text('before')}}</dt><dd>{{describe(item.field.values)}}</dd><dt>{{text('after')}}</dt><dd>{{describe(fieldRows(item.field))}}</dd></dl></article>}@empty{<p>{{text('noProposals')}}</p>}
+            @for(item of proposed();track item.field.id){<article class="proposal"><button class="secondary" (click)="select(item.node.id)">{{item.node.title}} · {{text(item.field.tag,item.field.label)}}</button><dl><dt>{{text('before')}}</dt><dd>{{describe(item.field.values)}}</dd><dt>{{text('after')}}</dt><dd>{{describe(fieldRows(item.field))}}</dd></dl></article>}@empty{@if(!dossierDraft()){<p>{{text('noProposals')}}</p>}}
           }
           @if(tool()==='search'){
             <div class="metadata-search-toolbar"><input type="search" [attr.aria-label]="text('workspaceSearch')" [placeholder]="text('workspaceSearch')" [ngModel]="search()" (ngModelChange)="search.set($event)">
@@ -561,17 +568,31 @@
     </dialog>
     <dialog #contentDialog class="history-event-dialog" aria-labelledby="content-edit-title" (cancel)="closeContent($event)">
       @if(contentDraft();as draft){
-        <div class="history-dialog-heading"><h3 id="content-edit-title">{{text(draft.action==='rename'?'rename':'contentReplace')}}</h3><button (click)="closeContent()" [disabled]="busy()">{{text('closeHistory')}}</button></div>
-        <p>{{text('contentScope')}}</p><p class="mono">{{draft.node.source_id}} · {{doc.content_files[draft.node.id].path}}</p>
+        <div class="history-dialog-heading"><h3 id="content-edit-title">{{text(contentActionLabel(draft.action))}}</h3><button (click)="closeContent()" [disabled]="busy()">{{text('closeHistory')}}</button></div>
+        @if(draft.action==='add'){<p>{{draft.node.title}}</p>}
+        @else if(draft.action==='link'){<p>{{draft.name}}</p>}
+        @else{<p>{{text('contentScope')}}</p><p class="mono">{{draft.node.source_id}} · {{doc.content_files[draft.node.id].path}}</p>}
         <form (ngSubmit)="previewContent()">
-          @if(draft.action==='rename'){<label>{{text('contentName')}}<input name="contentName" [ngModel]="draft.name" (ngModelChange)="contentName($event)" [disabled]="busy()" maxlength="200" required></label>}
-          @else{<label>{{text('contentSource')}}<input type="file" (change)="chooseContentFile($event)" [disabled]="busy()"></label><p>{{draft.source?.filename || text('empty')}}</p>}
+          @if(draft.action==='link'){
+            <label>{{text('contentDestination')}}<select name="logicalDestination" [ngModel]="draft.node.id" (ngModelChange)="changeLinkDestination($event)" [disabled]="busy()">
+              @for(node of contentDestinations();track node.id){<option [value]="node.id">{{text(node.kind)}} · {{node.title}}</option>}
+            </select></label>
+          }
+          @else if(draft.action==='rename'){<label>{{text('contentName')}}<input name="contentName" [ngModel]="draft.name" (ngModelChange)="contentName($event)" [disabled]="busy()" maxlength="200" required></label>}
+          @else{<label>{{text(draft.action==='add'?'contentAdd':'contentSource')}}<input type="file" [multiple]="draft.action==='add'" (change)="chooseContentFile($event)" [disabled]="busy()"></label><ul>@for(source of draft.sources;track $index){<li>{{source.filename}}</li>}</ul>}
           <label>{{text('context')}}<input name="contentReason" [ngModel]="reason" (ngModelChange)="reason=$event;invalidateContent()" [disabled]="busy()" maxlength="2000" required></label>
-          <p>{{text('contentLimit')}}</p>
+          @if(draft.action!=='link'){<p>{{text(draft.action==='add'?'contentAddLimit':'contentLimit')}}</p>}
           @if(error()){<p role="alert" class="error">{{error()}}</p>}
-          <div class="editor-actions"><button type="submit" [disabled]="busy() || !reason.trim() || draft.action==='replace'&&!draft.source">{{text('contentPreview')}}</button></div>
+          <div class="editor-actions"><button type="submit" [disabled]="busy() || !reason.trim() || (draft.action==='add'||draft.action==='replace')&&!draft.sources.length">{{text('contentPreview')}}</button></div>
         </form>
-        @if(draft.preview;as preview){<dl><dt>{{text('before')}}</dt><dd class="mono">{{preview.content.before_path}} · {{preview.content.before_size}} B · {{preview.content.before_sha256}}</dd><dt>{{text('after')}}</dt><dd class="mono">{{preview.content.after_path}} · {{preview.content.after_size}} B · {{preview.content.after_sha256}}</dd></dl><button (click)="applyContent()" [disabled]="busy() || draft.request?.['reason']!==reason">{{text('contentApply')}}</button>}
+        @if(draft.preview;as preview){
+          @if('files' in preview.content){
+            <ul>@for(file of preview.content.files;track file.path){<li>{{file.filename}} · {{file.size}} B <small class="mono">SHA-256 {{file.sha256}}</small></li>}</ul>
+          }@else{
+            <dl><dt>{{text('before')}}</dt><dd class="mono">{{preview.content.before_path}} · {{preview.content.before_size}} B · {{preview.content.before_sha256}}</dd><dt>{{text('after')}}</dt><dd class="mono">{{preview.content.after_path}} · {{preview.content.after_size}} B · {{preview.content.after_sha256}}</dd></dl>
+          }
+          <button (click)="applyContent()" [disabled]="busy() || draft.request?.['reason']!==reason">{{text(draft.action==='add'?'contentSave':draft.action==='link'?'saveChanges':'contentApply')}}</button>
+        }
       }
     </dialog>
     <dialog #bulkDialog class="history-event-dialog bulk-edit-dialog" aria-labelledby="bulk-edit-title" (cancel)="closeBulk($event)">
@@ -610,15 +631,16 @@
 
 <ng-template #objectButton let-node let-columns="columns" let-source="source">
   <div class="tree-row" [attr.data-navigation-key]="node.navigation_key" [class.with-columns]="columns" [class.selected]="node.id===selected()"
+    [class.content-drop-target]="contentDropKey()===node.navigation_key"
     [class.order-drop-before]="reorderDrop()?.key===node.navigation_key && !reorderDrop()?.after"
     [class.order-drop-after]="reorderDrop()?.key===node.navigation_key && reorderDrop()?.after"
-    (contextmenu)="nodeContext($event,node)" (dragover)="orderDragOver($event,node,source)" (dragleave)="orderDragLeave($event,node)" (drop)="finishOrderDrop($event,node,source)">
+    (contextmenu)="nodeContext($event,node)" (dragover)="orderDragOver($event,node,source)" (dragleave)="orderDragLeave($event,node);leaveContentDrop($event,node.navigation_key)" (drop)="finishOrderDrop($event,node,source)">
     <div class="tree-name" [style.padding-inline-start.px]="4+navigatorDepth(node)*20">
       @if(hasChildren(node)){<button class="disclosure secondary" [attr.aria-label]="text('toggleBranch')+': '+node.title" [attr.aria-expanded]="!collapsed().has(node.navigation_key)" (click)="toggleNode(node.navigation_key)">{{collapsed().has(node.navigation_key) ? '▸' : '▾'}}</button>}@else{<span class="disclosure"></span>}
-      <button class="metadata-object" [attr.data-object-id]="node.id" [class.active]="node.id===selected()" [class.ancestor]="parents().get(selected())?.includes(node.id)" [attr.aria-current]="node.id===selected() ? 'true' : null" aria-haspopup="menu"
-        [draggable]="canDragOrder(node.id)" [attr.title]="canDragOrder(node.id) ? text('dragSibling') : null"
-        (dragstart)="startOrderDrag($event,node,source)" (dragend)="endOrderDrag()"
-        (keydown)="nodeContextKey($event,node)" (click)="select(node.id,source,node.navigation_key)">
+      <button class="metadata-object" [attr.data-object-id]="node.id" [class.active]="node.id===selected()" [class.ancestor]="parents().get(selected())?.includes(node.id)" [attr.aria-current]="node.id===selected() ? 'true' : null" [attr.aria-label]="node.title ? null : text(node.kind,node.label)" aria-haspopup="menu"
+        [draggable]="canDragContent(node,source)||canDragOrder(node.id)" [attr.title]="canDragContent(node,source)?text('contentLink'):canDragOrder(node.id)?text('dragSibling'):null"
+        (dragstart)="startNavigatorDrag($event,node,source)" (dragend)="endNavigatorDrag()"
+        (keydown)="nodeContextKey($event,node)" (click)="select(node.id,source,node.navigation_key)" (dblclick)="openWorkingFilePreview(node)">
         <span class="node-badge" [attr.data-kind]="node.kind" aria-hidden="true">{{badge(node.kind)}}</span><span class="node-label">{{navigatorTitle(node)}}</span>
       </button>
       <button class="context-trigger" (click)="nodeContext($event,node)" [attr.aria-label]="node.title+': '+text('menu')" aria-haspopup="menu"><img src="/package-turbo/ellipsis-vertical.svg" alt=""></button>

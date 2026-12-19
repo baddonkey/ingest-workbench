@@ -23,11 +23,14 @@ def freeze_version(operations):
     return 2 if any(r['kind']=='structure-reorder' for r in operations) else 1
 
 
-def same_references(source, prepared, version):
+def same_references(source, prepared, version, operations=()):
     if version==1:return source==prepared
     # Logical order is allowed to change; every occurrence and relationship
     # attribute must remain. The v4 operation verifier checks exact XML scope.
-    return Counter(canonical(r) for r in source)==Counter(canonical(r) for r in prepared)
+    before, after = (Counter(canonical(r) for r in rows) for rows in (source, prepared))
+    if version==4 and any(r['kind']==content.KIND and r['changes']['content']['action'] in ('add','link') for r in operations):
+        return not before-after
+    return before==after
 
 
 def history(body, sip_id):
@@ -87,7 +90,7 @@ def validate_record(body, record, blob, schemas=None):
         report = inspect(prepared, sip['profile'], schemas)
         if (report['schema_bundle_sha256'] != sip['schema_bundle_sha256']
                 or record['version']!=4 and report['files'] != sip['files']
-                or not same_references(sip['references'],report['references'],record['version'])):
+                or not same_references(sip['references'],report['references'],record['version'],selected)):
             raise PackageError('Prepared input changed protected inventory, references or schema')
 
 
@@ -127,7 +130,8 @@ def create(service, ident, tenant, actor, sip_id, request):
         # Replay allowed edits and verify every retained operation before publishing a freeze.
         working.validate_retained(body, service.blob, service.schemas)
         source, metadata = service.blob(sip['sha256']), service.blob(state['metadata_sha256'])
-        version = freeze_version(working.history(body,sip_id))
+        operations = working.history(body,sip_id)
+        version = freeze_version(operations)
         if version==4:
             data=content.prepared(service.blob,sip,working.history(body,sip_id),metadata)
         else:
@@ -140,7 +144,7 @@ def create(service, ident, tenant, actor, sip_id, request):
         report = inspect(data, sip['profile'], service.schemas)
         if (report['schema_bundle_sha256'] != sip['schema_bundle_sha256']
                 or version!=4 and report['files'] != sip['files']
-                or not same_references(sip['references'],report['references'],version)):
+                or not same_references(sip['references'],report['references'],version,operations)):
             raise PackageError('Prepared SIP changed protected inventory, references or schema')
         operation = working.history(body, sip_id)[-1]
         record = {'version': version, 'id': request['request_id'], 'sip_id': sip_id, 'transfer_id': ident, 'tenant': tenant,
